@@ -1,12 +1,17 @@
 import uuid
+from collections.abc import Callable
 from typing import Protocol
 
 from loguru import logger
 from sqlalchemy.exc import IntegrityError
 
 from built.domain.federation.ports import IPFSPort
-from built.infrastructure.db.models import BuildORM, MirrorORM, PinORM
-from built.infrastructure.db.repositories.models import ModelRepository
+from built.domain.models.ports import (
+    ModelRepositoryPort,
+    _BuildLike,
+    _MirrorLike,
+    _PinLike,
+)
 
 
 class _SettingsProtocol(Protocol):
@@ -17,13 +22,19 @@ class _SettingsProtocol(Protocol):
 class ModelInteractionService:
     def __init__(
         self,
-        model_repo: ModelRepository,
+        model_repo: ModelRepositoryPort,
         ipfs: IPFSPort,
         settings: _SettingsProtocol,
+        build_factory: Callable[..., _BuildLike] | None = None,
+        pin_factory: Callable[..., _PinLike] | None = None,
+        mirror_factory: Callable[..., _MirrorLike] | None = None,
     ) -> None:
         self._repo = model_repo
         self._ipfs = ipfs
         self._settings = settings
+        self._build_factory = build_factory
+        self._pin_factory = pin_factory
+        self._mirror_factory = mirror_factory
 
     def _activity_url(self, path: str) -> str:
         return f"{self._settings.base_url}/activities/{path}"
@@ -36,15 +47,18 @@ class ModelInteractionService:
         material: str | None,
         machine: str | None,
         notes: str | None,
-    ) -> BuildORM:
+    ) -> _BuildLike:
         """
         Record a Built activity.
 
         Raises ValueError if the actor has already recorded a build for this version.
         Caller is responsible for committing the session.
         """
+        if self._build_factory is None:
+            raise RuntimeError("build_factory must be configured")
+
         activity_id = self._activity_url(str(uuid.uuid4()))
-        build = BuildORM(
+        build = self._build_factory(
             id=activity_id,
             builder_id=builder_id,
             model_version_id=model_version_id,
@@ -75,15 +89,18 @@ class ModelInteractionService:
         model_version_id: str,
         activity_id: str,
         ipfs_cid: str,
-    ) -> PinORM:
+    ) -> _PinLike:
         """
         Pin a model version.
 
-        Triggers IPFS pin_add on the local node then persists the PinORM record.
+        Triggers IPFS pin_add on the local node then persists the pin record.
         Raises ValueError if the actor has already pinned this version.
         Caller is responsible for committing the session.
         """
-        pin = PinORM(
+        if self._pin_factory is None:
+            raise RuntimeError("pin_factory must be configured")
+
+        pin = self._pin_factory(
             actor_id=actor_id,
             model_version_id=model_version_id,
             activity_id=activity_id,
@@ -112,13 +129,16 @@ class ModelInteractionService:
         instance_domain: str,
         gateway_url: str,
         cid: str,
-    ) -> MirrorORM:
+    ) -> _MirrorLike:
         """
         Record that a remote instance holds a replica.
 
         Caller is responsible for committing the session.
         """
-        mirror = MirrorORM(
+        if self._mirror_factory is None:
+            raise RuntimeError("mirror_factory must be configured")
+
+        mirror = self._mirror_factory(
             model_version_id=model_version_id,
             instance_domain=instance_domain,
             gateway_url=gateway_url,

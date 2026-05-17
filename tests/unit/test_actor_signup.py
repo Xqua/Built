@@ -1,7 +1,7 @@
 """Unit tests for ActorSignupService."""
 
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from built.application.actors.signup import ActorSignupService, _pwd_context
 from built.infrastructure.db.models import ActorORM
+from built.infrastructure.federation.signatures import generate_rsa_keypair
 
 
 def _make_settings(domain: str = "built.test") -> MagicMock:
@@ -41,6 +42,21 @@ def _make_orm_actor(username: str, domain: str = "built.test") -> ActorORM:
     )
 
 
+def _make_service(
+    repo: AsyncMock,
+    domain: str = "built.test",
+    keypair_generator: object = None,
+    actor_factory: object = None,
+) -> ActorSignupService:
+    """Construct ActorSignupService with injected factories for testing."""
+    return ActorSignupService(
+        actor_repo=repo,
+        settings=_make_settings(domain),
+        keypair_generator=keypair_generator or generate_rsa_keypair,
+        actor_factory=actor_factory or ActorORM,
+    )
+
+
 @pytest.mark.asyncio
 async def test_valid_signup_creates_actor_with_correct_urls() -> None:
     """Signup produces an Actor whose URLs follow the /users/{username} pattern."""
@@ -50,7 +66,7 @@ async def test_valid_signup_creates_actor_with_correct_urls() -> None:
     repo.get_local_by_username.return_value = None
     repo.create.return_value = _make_orm_actor(username, domain)
 
-    svc = ActorSignupService(actor_repo=repo, settings=_make_settings(domain))
+    svc = _make_service(repo, domain)
     actor = await svc.signup(username, "Leo Builder", "supersecretpassword123")
 
     assert actor.id == f"https://{domain}/users/{username}"
@@ -69,7 +85,7 @@ async def test_duplicate_username_raises_value_error() -> None:
     repo = AsyncMock()
     repo.get_local_by_username.return_value = _make_orm_actor("leo")
 
-    svc = ActorSignupService(actor_repo=repo, settings=_make_settings())
+    svc = _make_service(repo)
     with pytest.raises(ValueError, match="already taken"):
         await svc.signup("leo", "Leo Builder", "supersecretpassword123")
 
@@ -94,7 +110,7 @@ async def test_password_is_hashed_and_differs_from_input() -> None:
     repo.get_local_by_username.return_value = None
     repo.create.side_effect = _capture_create
 
-    svc = ActorSignupService(actor_repo=repo, settings=_make_settings(domain))
+    svc = _make_service(repo, domain)
     await svc.signup(username, "Alice", plaintext)
 
     assert len(captured_orm) == 1
@@ -124,7 +140,7 @@ async def test_generated_keypair_is_valid_rsa2048() -> None:
     repo.get_local_by_username.return_value = None
     repo.create.side_effect = _capture_create
 
-    svc = ActorSignupService(actor_repo=repo, settings=_make_settings(domain))
+    svc = _make_service(repo, domain)
     await svc.signup(username, "Bob", "bobspassword123456")
 
     orm = captured_orm[0]
@@ -150,7 +166,7 @@ async def test_actor_id_equals_https_domain_users_username() -> None:
     repo.get_local_by_username.return_value = None
     repo.create.return_value = _make_orm_actor(username, domain)
 
-    svc = ActorSignupService(actor_repo=repo, settings=_make_settings(domain))
+    svc = _make_service(repo, domain)
     actor = await svc.signup(username, "Tester", "securetestpassword")
 
     assert actor.id == f"https://{domain}/users/{username}"

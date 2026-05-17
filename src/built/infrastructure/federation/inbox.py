@@ -6,11 +6,11 @@ per-type activity handlers. See playbook §4 (inbox idempotency) and §5
 """
 
 import json
-import logging
 import re
 from urllib.parse import urlparse
 
 import httpx
+from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,8 +33,6 @@ from built.infrastructure.federation.signatures import (
     validate_date_header,
     verify_request,
 )
-
-logger = logging.getLogger(__name__)
 
 # Activity types we know how to dispatch.
 _FOLLOW = "Follow"
@@ -131,7 +129,7 @@ class InboxProcessor:
             if sender_domain and await self._moderation_repo.is_defederated(sender_domain):
                 logger.warning(
                     "Inbox request rejected: sender domain is defederated",
-                    extra={"domain": sender_domain},
+                    domain=sender_domain,
                 )
                 return (403, "instance defederated")
 
@@ -166,7 +164,8 @@ class InboxProcessor:
         if existing is not None:
             logger.warning(
                 "Duplicate activity received — ignoring",
-                extra={"activity_id": activity_id, "actor": actor_id},
+                activity_id=activity_id,
+                actor=actor_id,
             )
             return (200, "already processed")
 
@@ -176,7 +175,8 @@ class InboxProcessor:
         if not date_str or not validate_date_header(date_str):
             logger.warning(
                 "Inbox request rejected: stale or missing Date header",
-                extra={"activity_id": activity_id, "date": date_str},
+                activity_id=activity_id,
+                date=date_str,
             )
             return (401, "signature invalid")
 
@@ -185,7 +185,7 @@ class InboxProcessor:
         if not key_id:
             logger.warning(
                 "Inbox request rejected: no keyId in Signature header",
-                extra={"activity_id": activity_id},
+                activity_id=activity_id,
             )
             return (401, "signature invalid")
 
@@ -193,7 +193,8 @@ class InboxProcessor:
         if public_key_pem is None:
             logger.warning(
                 "Inbox request rejected: could not fetch public key",
-                extra={"activity_id": activity_id, "key_id": key_id},
+                activity_id=activity_id,
+                key_id=key_id,
             )
             return (401, "signature invalid")
 
@@ -208,7 +209,8 @@ class InboxProcessor:
         if not valid:
             logger.warning(
                 "Inbox request rejected: signature verification failed",
-                extra={"activity_id": activity_id, "key_id": key_id},
+                activity_id=activity_id,
+                key_id=key_id,
             )
             return (401, "signature invalid")
 
@@ -262,7 +264,8 @@ class InboxProcessor:
         except Exception:
             logger.exception(
                 "Activity handler failed — marking inbox item as stored but not processed",
-                extra={"activity_id": activity_id, "type": activity_type},
+                activity_id=activity_id,
+                type=activity_type,
             )
             # Roll back any work the handler started, but the InboxItemORM flush
             # (in process()) is already captured. Because the handler ran inside the
@@ -293,7 +296,7 @@ class InboxProcessor:
         activity_id = str(activity.get("id", ""))
 
         if not follower_uri or not following_uri:
-            logger.warning("Follow activity missing actor or object", extra={"id": activity_id})
+            logger.warning("Follow activity missing actor or object", id=activity_id)
             return
 
         # Fetch or create the remote actor record so we have their inbox URL.
@@ -330,7 +333,8 @@ class InboxProcessor:
             await self._actor_repo.add_follow(follow_orm)
             logger.info(
                 "Follow recorded",
-                extra={"follower": follower_uri, "following": following_uri},
+                follower=follower_uri,
+                following=following_uri,
             )
 
         # Build Accept activity and log intent.
@@ -352,12 +356,14 @@ class InboxProcessor:
             )
             logger.info(
                 "Accept activity built — delivery enqueue not yet wired",
-                extra={"follower_inbox": follower.inbox_url, "accept_id": accept_id},
+                follower_inbox=follower.inbox_url,
+                accept_id=accept_id,
             )
         else:
             logger.info(
                 "Accept not sent — following actor not found locally",
-                extra={"following_uri": following_uri, "activity_id": activity_id},
+                following_uri=following_uri,
+                activity_id=activity_id,
             )
 
     async def _handle_accept(self, session: AsyncSession, activity: dict[str, object]) -> None:
@@ -373,14 +379,15 @@ class InboxProcessor:
             follow_object = str(obj.get("object", ""))
         elif isinstance(obj, str):
             # We don't have the follow details from just the URI; log and move on.
-            logger.debug("Accept received for follow URI (no detail lookup)", extra={"object": obj})
+            logger.debug("Accept received for follow URI (no detail lookup)", object=obj)
             return
         else:
             return
 
         logger.info(
             "Accept activity processed — follow confirmed",
-            extra={"follower": follow_actor, "following": follow_object},
+            follower=follow_actor,
+            following=follow_object,
         )
 
     async def _handle_undo(self, session: AsyncSession, activity: dict[str, object]) -> None:
@@ -393,9 +400,9 @@ class InboxProcessor:
             if obj_type == "Follow":
                 await self._handle_undo_follow(session, activity)
             else:
-                logger.debug("Undo of unknown type, ignoring", extra={"type": obj_type})
+                logger.debug("Undo of unknown type, ignoring", type=obj_type)
         else:
-            logger.debug("Undo with non-dict object, ignoring", extra={"object": str(obj)[:100]})
+            logger.debug("Undo with non-dict object, ignoring", object=str(obj)[:100])
 
     async def _handle_undo_follow(self, session: AsyncSession, activity: dict[str, object]) -> None:
         """Remove the follow relationship."""
@@ -408,7 +415,8 @@ class InboxProcessor:
             await self._actor_repo.remove_follow(follower_uri, following_uri)
             logger.info(
                 "Follow removed via Undo",
-                extra={"follower": follower_uri, "following": following_uri},
+                follower=follower_uri,
+                following=following_uri,
             )
 
     async def _handle_create(self, session: AsyncSession, activity: dict[str, object]) -> None:
@@ -420,7 +428,8 @@ class InboxProcessor:
         """
         logger.debug(
             "Create activity received — federation cache not yet implemented",
-            extra={"actor": activity.get("actor"), "id": activity.get("id")},
+            actor=activity.get("actor"),
+            id=activity.get("id"),
         )
 
     async def _handle_built(self, session: AsyncSession, activity: dict[str, object]) -> None:
@@ -436,7 +445,7 @@ class InboxProcessor:
         activity_id = str(activity.get("id", ""))
 
         if not builder_uri or not model_version_uri:
-            logger.warning("Built activity missing actor or object", extra={"id": activity_id})
+            logger.warning("Built activity missing actor or object", id=activity_id)
             return
 
         # Only create a BuildORM if the model version is stored locally.
@@ -447,7 +456,7 @@ class InboxProcessor:
         if version_orm is None:
             logger.debug(
                 "Built activity references unknown model version — skipping",
-                extra={"model_version": model_version_uri},
+                model_version=model_version_uri,
             )
             return
 
@@ -480,7 +489,8 @@ class InboxProcessor:
         await self._model_repo.add_build(build)
         logger.info(
             "BuildORM created from remote Built activity",
-            extra={"builder": builder_uri, "model_version": model_version_uri},
+            builder=builder_uri,
+            model_version=model_version_uri,
         )
 
     async def _handle_pin(self, session: AsyncSession, activity: dict[str, object]) -> None:
@@ -499,7 +509,7 @@ class InboxProcessor:
         if version_orm is None:
             logger.debug(
                 "Pin activity references unknown model version — skipping",
-                extra={"model_version": model_version_uri},
+                model_version=model_version_uri,
             )
             return
 
@@ -532,7 +542,8 @@ class InboxProcessor:
         await self._model_repo.add_pin(pin)
         logger.info(
             "Pin recorded from remote actor",
-            extra={"actor": actor_uri, "model_version": model_version_uri},
+            actor=actor_uri,
+            model_version=model_version_uri,
         )
 
     async def _handle_mirror(self, session: AsyncSession, activity: dict[str, object]) -> None:
@@ -543,7 +554,7 @@ class InboxProcessor:
         activity_id = str(activity.get("id", ""))
 
         if not model_version_uri or not cid or not gateway:
-            logger.warning("Mirror activity missing required fields", extra={"id": activity_id})
+            logger.warning("Mirror activity missing required fields", id=activity_id)
             return
 
         result = await session.execute(
@@ -553,7 +564,7 @@ class InboxProcessor:
         if version_orm is None:
             logger.debug(
                 "Mirror activity references unknown model version — skipping",
-                extra={"model_version": model_version_uri},
+                model_version=model_version_uri,
             )
             return
 
@@ -569,14 +580,16 @@ class InboxProcessor:
         await self._model_repo.add_mirror(mirror)
         logger.info(
             "Mirror recorded",
-            extra={"instance": instance_domain, "cid": cid},
+            instance=instance_domain,
+            cid=cid,
         )
 
     async def _handle_like(self, session: AsyncSession, activity: dict[str, object]) -> None:
         """Process Like (Mastodon favorite) — treat as a Pin for now."""
         logger.debug(
             "Like activity received — treating as Pin",
-            extra={"actor": activity.get("actor"), "object": activity.get("object")},
+            actor=activity.get("actor"),
+            object=activity.get("object"),
         )
         await self._handle_pin(session, activity)
 
@@ -584,9 +597,7 @@ class InboxProcessor:
         """Log unknown activity types at debug level and mark processed."""
         logger.debug(
             "Unknown activity type received",
-            extra={
-                "type": activity.get("type"),
-                "actor": activity.get("actor"),
-                "id": activity.get("id"),
-            },
+            type=activity.get("type"),
+            actor=activity.get("actor"),
+            id=activity.get("id"),
         )

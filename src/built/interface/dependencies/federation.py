@@ -30,7 +30,10 @@ def get_federation_send_service(
     actor_repo: ActorRepoDep,
     queue: DeliveryQueueDep,
 ) -> FederationSendService:
-    return FederationSendService(actor_repo=actor_repo, delivery_queue=queue)
+    return FederationSendService(
+        actor_repo=actor_repo,  # type: ignore[arg-type]
+        delivery_queue=queue,  # type: ignore[arg-type]
+    )
 
 
 FederationSendDep = Annotated[FederationSendService, Depends(get_federation_send_service)]
@@ -62,7 +65,7 @@ InboxProcessorDep = Annotated[InboxProcessor, Depends(get_inbox_processor)]
 
 
 def get_inbox_handler_service(processor: InboxProcessorDep) -> InboxHandlerService:
-    return InboxHandlerService(processor=processor)
+    return InboxHandlerService(processor=processor)  # type: ignore[arg-type]
 
 
 InboxHandlerServiceDep = Annotated[InboxHandlerService, Depends(get_inbox_handler_service)]

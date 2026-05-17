@@ -1,4 +1,4 @@
-"""Domain ports for federation services — HTTP Signatures and IPFS.
+"""Domain ports for federation services — HTTP Signatures, IPFS, and delivery queue.
 
 Application layer depends on these interfaces, not on concrete infrastructure
 implementations. This keeps the domain free of I/O concerns.
@@ -40,3 +40,17 @@ class SignatureService(Protocol):
     ) -> bool: ...
 
     def generate_keypair(self) -> tuple[str, str]: ...
+
+
+class DeliveryQueuePort(Protocol):
+    """Abstract delivery queue — application layer enqueues activities here."""
+
+    async def enqueue(
+        self,
+        session: object,
+        activity_json: str,
+        target_inbox: str,
+        actor_id: str,
+        private_key_pem: str,
+        key_id: str,
+    ) -> object: ...

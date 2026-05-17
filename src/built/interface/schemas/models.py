@@ -68,6 +68,7 @@ class ModelVersionAP(BaseModel):
     # attachment duplicates thumbnail with an HTTPS URL for Mastodon fallback rendering.
     attachment: list[APImage] = Field(default_factory=list)
     derivedFrom: str | None = Field(default=None)
+    inReplyTo: str | None = Field(default=None)
 
 
 class ModelVersionREST(BaseModel):

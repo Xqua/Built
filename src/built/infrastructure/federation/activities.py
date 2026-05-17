@@ -43,10 +43,19 @@ def build_built_activity(
             "https://www.w3.org/ns/activitystreams",
             f"https://{instance_domain}/ns/v1",
         ],
-        "type": "Built",
+        # FED-3: type must be a list with base type + custom type for AP vocab compat.
+        "type": ["Object", "Built"],
         "id": build_orm.id,
         "actor": builder_orm.id,
         "object": model_url,
+        # FED-3: inReplyTo for Mastodon compatibility (treat Built as reply to model).
+        "inReplyTo": model_url,
+        # FED-3 sub-check 1: content fallback for Mastodon.
+        "content": f"<p>Built: {model_url}</p>",
+        # FED-3 sub-check 2: attachment (empty; photo goes in photo field).
+        "attachment": [],
+        # FED-3 sub-check 3: tag.
+        "tag": [],
         "to": ["https://www.w3.org/ns/activitystreams#Public"],
         "cc": [builder_orm.followers_url],
     }
@@ -57,6 +66,7 @@ def build_built_activity(
     if build_orm.machine is not None:
         activity["machine"] = build_orm.machine
     if build_orm.notes is not None:
+        # Override the default content with the user-provided notes.
         activity["content"] = build_orm.notes
     return json.dumps(activity)
 

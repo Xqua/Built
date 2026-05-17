@@ -108,10 +108,15 @@ def _make_publish_service(
     repo: MagicMock | None = None,
     ipfs: MagicMock | None = None,
 ) -> ModelPublishService:
+    from built.infrastructure.db.models import ModelORM, ModelVersionORM, TagORM
+
     return ModelPublishService(
         model_repo=repo or _make_repo(),
         ipfs=ipfs or _make_ipfs(),
         settings=_make_settings(),
+        model_factory=ModelORM,
+        version_factory=ModelVersionORM,
+        tag_factory=TagORM,
     )
 
 
@@ -344,11 +349,14 @@ class TestRecordBuild:
             side_effect=IntegrityError(None, None, Exception("uq_build_per_version"))
         )
 
+        from built.infrastructure.db.models import BuildORM
+
         ipfs = _make_ipfs()
         svc = ModelInteractionService(
             model_repo=repo,
             ipfs=ipfs,
             settings=_make_settings(),
+            build_factory=BuildORM,
         )
 
         with pytest.raises(ValueError, match="already recorded a build"):

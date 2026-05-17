@@ -3,8 +3,7 @@
 from loguru import logger
 
 from built.application.models.publish import ModelPublishService
-from built.infrastructure.db.models import ModelORM, ModelVersionORM
-from built.infrastructure.db.repositories.models import ModelRepository
+from built.domain.models.ports import ModelRepositoryPort, _ModelLike, _ModelVersionLike
 from built.interface.schemas.models import ModelCreateRequest
 
 # SPDX license identifiers that are copyleft (share-alike required).
@@ -56,7 +55,7 @@ class RemixService:
 
     def __init__(
         self,
-        model_repo: ModelRepository,
+        model_repo: ModelRepositoryPort,
         publish_service: ModelPublishService,
     ) -> None:
         self._repo = model_repo
@@ -70,7 +69,7 @@ class RemixService:
         file_content: bytes,
         media_type: str,
         filename: str,
-    ) -> tuple[ModelORM, ModelVersionORM]:
+    ) -> tuple[_ModelLike, _ModelVersionLike]:
         """
         Create a remix of an existing model.
 

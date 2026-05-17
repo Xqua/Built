@@ -1,17 +1,32 @@
 """ActorFederationService — build AP/REST representations and fetch remote actors."""
 
-import httpx
+from collections.abc import Callable
+from typing import Protocol
+from urllib.parse import urlparse
 
 from built.domain.actors.entities import Actor, ActorId
-from built.infrastructure.config import Settings
-from built.infrastructure.db.models import ActorORM
-from built.infrastructure.db.repositories.actors import ActorRepository
+from built.domain.actors.ports import ActorRepositoryPort, _ActorLike
 from built.interface.schemas.actors import PersonAP, PersonREST, PublicKey
 from built.interface.schemas.base import AP_CONTEXT
 
 
-def _orm_to_domain(orm: ActorORM) -> Actor:
-    """Map an ActorORM row to a domain Actor entity."""
+class _HttpResponse(Protocol):
+    def raise_for_status(self) -> None: ...
+
+    def json(self) -> object: ...
+
+
+class _HttpClient(Protocol):
+    async def get(self, url: str, *, headers: dict[str, str]) -> _HttpResponse: ...
+
+
+class _SettingsProtocol(Protocol):
+    @property
+    def instance_domain(self) -> str: ...
+
+
+def _orm_to_domain(orm: _ActorLike) -> Actor:
+    """Map an actor ORM row to a domain Actor entity."""
     return Actor(
         id=ActorId(orm.id),
         username=orm.username,
@@ -35,13 +50,15 @@ def _orm_to_domain(orm: ActorORM) -> Actor:
 class ActorFederationService:
     def __init__(
         self,
-        actor_repo: ActorRepository,
-        http_client: httpx.AsyncClient,
-        settings: Settings,
+        actor_repo: ActorRepositoryPort,
+        http_client: _HttpClient,
+        settings: _SettingsProtocol,
+        actor_factory: Callable[..., _ActorLike] | None = None,
     ) -> None:
         self._repo = actor_repo
         self._http = http_client
         self._settings = settings
+        self._actor_factory = actor_factory
 
     async def fetch_remote_actor(self, actor_url: str) -> Actor:
         """Fetch and cache a remote actor. Raises ValueError if unreachable or invalid."""
@@ -60,14 +77,17 @@ class ActorFederationService:
             raise ValueError(f"could not fetch remote actor at {actor_url}") from exc
 
         try:
+            assert isinstance(data, dict)
             username = data["preferredUsername"]
-            from urllib.parse import urlparse
-
             domain = urlparse(actor_url).hostname or ""
             public_key_obj = data.get("publicKey", {})
+            assert isinstance(public_key_obj, dict)
             public_key_pem = public_key_obj.get("publicKeyPem", "")
 
-            orm_actor = ActorORM(
+            if self._actor_factory is None:
+                raise ValueError("actor_factory not configured — cannot persist remote actor")
+
+            orm_actor = self._actor_factory(
                 id=actor_url,
                 username=username,
                 domain=domain,
@@ -85,7 +105,7 @@ class ActorFederationService:
             )
             created = await self._repo.create(orm_actor)
             return _orm_to_domain(created)
-        except (KeyError, TypeError) as exc:
+        except (KeyError, TypeError, AssertionError) as exc:
             raise ValueError(f"remote actor document at {actor_url} is malformed") from exc
 
     async def build_person_ap(self, actor: Actor) -> PersonAP:

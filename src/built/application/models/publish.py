@@ -1,12 +1,17 @@
 import hashlib
 import re
+from collections.abc import Callable
 from typing import Protocol
 
 from loguru import logger
 
 from built.domain.federation.ports import IPFSPort
-from built.infrastructure.db.models import ModelORM, ModelVersionORM, TagORM
-from built.infrastructure.db.repositories.models import ModelRepository
+from built.domain.models.ports import (
+    ModelRepositoryPort,
+    _ModelLike,
+    _ModelVersionLike,
+    _TagLike,
+)
 from built.interface.schemas.base import AP_CONTEXT, APHashtag, APImage
 from built.interface.schemas.models import (
     MainFile,
@@ -36,13 +41,19 @@ def _compute_content_hash(content: bytes) -> str:
 class ModelPublishService:
     def __init__(
         self,
-        model_repo: ModelRepository,
+        model_repo: ModelRepositoryPort,
         ipfs: IPFSPort,
         settings: _SettingsProtocol,
+        model_factory: Callable[..., _ModelLike] | None = None,
+        version_factory: Callable[..., _ModelVersionLike] | None = None,
+        tag_factory: Callable[..., _TagLike] | None = None,
     ) -> None:
         self._repo = model_repo
         self._ipfs = ipfs
         self._settings = settings
+        self._model_factory = model_factory
+        self._version_factory = version_factory
+        self._tag_factory = tag_factory
 
     def _model_url(self, username: str, slug: str) -> str:
         return f"{self._settings.base_url}/users/{username}/{slug}"
@@ -58,7 +69,7 @@ class ModelPublishService:
         media_type: str,
         filename: str,
         derived_from_url: str | None = None,
-    ) -> tuple[ModelORM, ModelVersionORM]:
+    ) -> tuple[_ModelLike, _ModelVersionLike]:
         """
         Create a new model with its first version.
 
@@ -66,6 +77,9 @@ class ModelPublishService:
         derived_from_url is set when creating a remix of another model.
         Caller is responsible for committing the session.
         """
+        if self._model_factory is None or self._version_factory is None:
+            raise RuntimeError("model_factory and version_factory must be configured")
+
         slug = _slugify(request.name)
 
         existing = await self._repo.get_by_author_slug(author_id, slug)
@@ -81,7 +95,7 @@ class ModelPublishService:
         model_url = self._model_url(username, slug)
         version_url = self._version_url(username, slug, 1)
 
-        model = ModelORM(
+        model = self._model_factory(
             id=model_url,
             slug=slug,
             author_id=author_id,
@@ -92,7 +106,7 @@ class ModelPublishService:
         )
         model = await self._repo.create(model)
 
-        version = ModelVersionORM(
+        version = self._version_factory(
             id=version_url,
             model_id=model.id,
             version_number=1,
@@ -106,9 +120,13 @@ class ModelPublishService:
         )
         version = await self._repo.create_version(version)
 
-        for tag_name in request.tags:
-            tag = TagORM(model_id=model.id, name=tag_name.lower().lstrip("#"))
-            await self._repo.add_tag(tag)
+        if self._tag_factory is not None:
+            for tag_name in request.tags:
+                tag = self._tag_factory(
+                    model_id=model.id,
+                    name=tag_name.lower().lstrip("#"),
+                )
+                await self._repo.add_tag(tag)
 
         logger.info(
             "Model created",
@@ -127,12 +145,15 @@ class ModelPublishService:
         media_type: str,
         filename: str,
         changelog: str | None,
-    ) -> ModelVersionORM:
+    ) -> _ModelVersionLike:
         """
         Publish a new version of an existing model.
 
         Caller is responsible for committing the session.
         """
+        if self._version_factory is None:
+            raise RuntimeError("version_factory must be configured")
+
         model = await self._repo.get_by_id(model_id)
         if model is None:
             raise ValueError(f"Model '{model_id}' not found")
@@ -148,7 +169,7 @@ class ModelPublishService:
         username = author_id.rstrip("/").rsplit("/", 1)[-1]
         version_url = self._version_url(username, model.slug, version_number)
 
-        version = ModelVersionORM(
+        version = self._version_factory(
             id=version_url,
             model_id=model_id,
             version_number=version_number,
@@ -173,8 +194,8 @@ class ModelPublishService:
 
     async def build_model_version_ap(
         self,
-        model: ModelORM,
-        version: ModelVersionORM,
+        model: _ModelLike,
+        version: _ModelVersionLike,
         tags: list[str],
     ) -> ModelVersionAP:
         """Build AP JSON-LD representation of a model version."""
@@ -212,6 +233,9 @@ class ModelPublishService:
                 mediaType="image/png",
             )
 
+        # FED-3: set inReplyTo to parent model URI when this is a remix.
+        in_reply_to: str | None = version.derived_from_url if version.derived_from_url else None
+
         return ModelVersionAP(
             **{
                 "@context": AP_CONTEXT,
@@ -237,10 +261,11 @@ class ModelPublishService:
                 "tag": [t.model_dump(by_alias=True) for t in tag_objects],
                 "attachment": [a.model_dump(by_alias=True) for a in attachment],
                 "derivedFrom": version.derived_from_url,
+                "inReplyTo": in_reply_to,
             }
         )
 
-    async def delete_model(self, model_id: str, author_id: str) -> ModelORM:
+    async def delete_model(self, model_id: str, author_id: str) -> _ModelLike:
         """
         Soft-delete a model by setting deleted_at.
 
@@ -264,8 +289,8 @@ class ModelPublishService:
 
     async def build_model_version_rest(
         self,
-        model: ModelORM,
-        version: ModelVersionORM,
+        model: _ModelLike,
+        version: _ModelVersionLike,
         build_count: int,
         pin_count: int,
     ) -> ModelVersionREST:

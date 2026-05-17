@@ -1,15 +1,14 @@
 """ActorSignupService — creates a new local actor account."""
 
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Protocol
 
 from passlib.context import CryptContext
 
 from built.domain.actors.entities import Actor, ActorId, create_local_actor
-from built.infrastructure.config import Settings
-from built.infrastructure.db.models import ActorORM
-from built.infrastructure.db.repositories.actors import ActorRepository
-from built.infrastructure.federation.signatures import generate_rsa_keypair
+from built.domain.actors.ports import ActorRepositoryPort, _ActorLike
 
 # Regex from 04-api-design.md §6 — username format for local actors.
 _USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*[a-z0-9]$")
@@ -17,8 +16,16 @@ _USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*[a-z0-9]$")
 _pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
-def _to_domain(orm: ActorORM) -> Actor:
-    """Map an ActorORM row to a domain Actor entity."""
+class _SettingsProtocol(Protocol):
+    @property
+    def instance_domain(self) -> str: ...
+
+    @property
+    def base_url(self) -> str: ...
+
+
+def _to_domain(orm: _ActorLike) -> Actor:
+    """Map an actor ORM row to a domain Actor entity."""
     return Actor(
         id=ActorId(orm.id),
         username=orm.username,
@@ -40,9 +47,17 @@ def _to_domain(orm: ActorORM) -> Actor:
 
 
 class ActorSignupService:
-    def __init__(self, actor_repo: ActorRepository, settings: Settings) -> None:
+    def __init__(
+        self,
+        actor_repo: ActorRepositoryPort,
+        settings: _SettingsProtocol,
+        keypair_generator: Callable[[], tuple[str, str]],
+        actor_factory: Callable[..., _ActorLike],
+    ) -> None:
         self._repo = actor_repo
         self._settings = settings
+        self._keypair_generator = keypair_generator
+        self._actor_factory = actor_factory
 
     async def signup(self, username: str, display_name: str, password: str) -> Actor:
         """Create a new local actor. Raises ValueError if username is taken or invalid."""
@@ -56,13 +71,13 @@ class ActorSignupService:
             raise ValueError(f"username '{username}' is already taken")
 
         password_hash = _pwd_context.hash(password)
-        private_key_pem, public_key_pem = generate_rsa_keypair()
+        private_key_pem, public_key_pem = self._keypair_generator()
 
         domain = self._settings.instance_domain
         actor_id = f"{self._settings.base_url}/users/{username}"
         now = datetime.now(UTC)
 
-        # build_local_actor is a domain factory; pass resolved primitives in.
+        # Validate via domain factory (enforces business invariants).
         _ = create_local_actor(
             username=username,
             display_name=display_name,
@@ -73,7 +88,9 @@ class ActorSignupService:
             now=now,
         )
 
-        orm_actor = ActorORM(
+        # actor_factory is injected by the interface/dependencies layer and
+        # returns an infrastructure ORM object without importing it here.
+        orm_actor = self._actor_factory(
             id=actor_id,
             username=username,
             domain=domain,

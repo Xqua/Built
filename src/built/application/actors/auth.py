@@ -1,12 +1,12 @@
 """AuthService — credential verification and JWT issuance."""
 
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 
 import jwt
 from passlib.context import CryptContext
 
-from built.infrastructure.config import Settings
-from built.infrastructure.db.repositories.actors import ActorRepository
+from built.domain.actors.ports import ActorRepositoryPort
 
 _pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -14,8 +14,13 @@ _JWT_ALGORITHM = "HS256"
 _TOKEN_LIFETIME_DAYS = 7
 
 
+class _SettingsProtocol(Protocol):
+    @property
+    def secret_key(self) -> str: ...
+
+
 class AuthService:
-    def __init__(self, actor_repo: ActorRepository, settings: Settings) -> None:
+    def __init__(self, actor_repo: ActorRepositoryPort, settings: _SettingsProtocol) -> None:
         self._repo = actor_repo
         self._settings = settings
 

@@ -1,29 +1,26 @@
 """FederationSendService — enqueues activities for delivery to remote followers.
 
-Same-instance followers are detected by ActorORM.is_local. Local delivery is
+Same-instance followers are detected by the actor's is_local attribute. Local delivery is
 handled by the inbox handler processing the activity directly; we only enqueue
 remote HTTP deliveries here.
 """
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from built.infrastructure.db.models import ActorORM
-from built.infrastructure.db.repositories.actors import ActorRepository
-from built.infrastructure.federation.delivery import DeliveryQueue
+from built.domain.actors.ports import ActorRepositoryPort, _ActorLike
+from built.domain.federation.ports import DeliveryQueuePort
 
 
 class FederationSendService:
     """Enqueues activities for delivery to remote followers."""
 
-    def __init__(self, actor_repo: ActorRepository, delivery_queue: DeliveryQueue) -> None:
+    def __init__(self, actor_repo: ActorRepositoryPort, delivery_queue: DeliveryQueuePort) -> None:
         self._actor_repo = actor_repo
         self._queue = delivery_queue
 
     async def deliver_to_followers(
         self,
-        session: AsyncSession,
+        session: object,
         activity_json: str,
-        actor_orm: ActorORM,
+        actor_orm: _ActorLike,
     ) -> None:
         """Look up all followers of actor_orm and enqueue delivery to each remote inbox.
 
@@ -42,20 +39,20 @@ class FederationSendService:
 
     async def deliver_to_inbox(
         self,
-        session: AsyncSession,
+        session: object,
         activity_json: str,
         target_inbox: str,
-        actor_orm: ActorORM,
+        actor_orm: _ActorLike,
     ) -> None:
         """Enqueue a single delivery to a specific inbox."""
         await self._enqueue_for_actor(session, activity_json, target_inbox, actor_orm)
 
     async def _enqueue_for_actor(
         self,
-        session: AsyncSession,
+        session: object,
         activity_json: str,
         target_inbox: str,
-        actor_orm: ActorORM,
+        actor_orm: _ActorLike,
     ) -> None:
         """Enqueue one delivery task. Raises ValueError if actor has no private key."""
         if actor_orm.private_key_pem is None:

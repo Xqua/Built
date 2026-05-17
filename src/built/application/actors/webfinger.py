@@ -1,12 +1,18 @@
 """WebFingerService — resolve acct: URIs to local actors."""
 
-from built.infrastructure.config import Settings
-from built.infrastructure.db.repositories.actors import ActorRepository
+from typing import Protocol
+
+from built.domain.actors.ports import ActorRepositoryPort
 from built.interface.schemas.webfinger import WebFingerLink, WebFingerResponse
 
 
+class _SettingsProtocol(Protocol):
+    @property
+    def instance_domain(self) -> str: ...
+
+
 class WebFingerService:
-    def __init__(self, actor_repo: ActorRepository, settings: Settings) -> None:
+    def __init__(self, actor_repo: ActorRepositoryPort, settings: _SettingsProtocol) -> None:
         self._repo = actor_repo
         self._settings = settings
 
