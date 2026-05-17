@@ -5,8 +5,11 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from built.interface.dependencies.config import settings
+from built.interface.dependencies.db import ModelRepoDep
+from built.interface.schemas.activities import BuiltActivity, CreateActivity
 from built.interface.schemas.actors import PersonAP, PersonREST
-from built.interface.schemas.base import AP_CONTEXT, OrderedCollection
+from built.interface.schemas.base import AP_CONTEXT, OrderedCollection, OrderedCollectionPage
+from built.interface.schemas.models import MainFile, ModelVersionAP
 
 router = APIRouter(prefix="/users", tags=["actors"])
 
@@ -179,11 +182,88 @@ async def post_inbox(username: str, request: Request) -> JSONResponse:
         **_RESPONSES_406,
     },
 )
-async def get_outbox(username: str, request: Request) -> JSONResponse:
-    url = f"{_base_url()}/users/{username}/outbox"
-    content = _empty_collection(url)
+async def get_outbox(
+    username: str,
+    request: Request,
+    model_repo: ModelRepoDep,
+) -> JSONResponse:
+    base = _base_url()
+    actor_id = f"{base}/users/{username}"
+    outbox_url = f"{actor_id}/outbox"
     accept_mode: str = request.state.accept_mode
     media_type = "application/activity+json" if accept_mode == "ap" else "application/json"
+
+    pairs = await model_repo.list_latest_versions_by_author(actor_id, limit=20)
+
+    items: list[dict[str, Any]] = []
+    for model, version in pairs:
+        main_file = MainFile(
+            href=f"ipfs://{version.ipfs_cid}",
+            mediaType=version.media_type,
+            fileSize=version.file_size,
+            contentHash=version.content_hash,
+        )
+        model_ap = ModelVersionAP(
+            **{
+                "@context": AP_CONTEXT,
+                "id": version.id,
+                "url": model.id,
+                "name": model.title,
+                "attributedTo": actor_id,
+                "published": version.published_at,
+                "to": ["https://www.w3.org/ns/activitystreams#Public"],
+                "cc": [f"{actor_id}/followers"],
+                "content": model.description,
+                "summary": model.title,
+                "license": model.license,
+                "format": model.format,
+                "version": version.version_number,
+                "mainFile": main_file,
+            }
+        )
+        activity_id = f"{base}/activities/create/{version.id.rsplit('/', 1)[-1]}"
+        create = CreateActivity(
+            **{
+                "@context": AP_CONTEXT,
+                "id": activity_id,
+                "actor": actor_id,
+                "to": ["https://www.w3.org/ns/activitystreams#Public"],
+                "cc": [f"{actor_id}/followers"],
+                "published": version.published_at,
+                "object": model_ap,
+            }
+        )
+        items.append(create.model_dump(by_alias=True, mode="json"))
+
+    page_url = f"{outbox_url}?page=1"
+    if accept_mode == "ap":
+        if not items:
+            content = _empty_collection(outbox_url)
+        else:
+            content = OrderedCollectionPage(
+                **{
+                    "@context": AP_CONTEXT,
+                    "id": page_url,
+                    "partOf": outbox_url,
+                    "totalItems": len(items),
+                    "first": None,
+                    "orderedItems": items,
+                    "next": None,
+                }
+            ).model_dump(by_alias=True)
+    else:
+        content = OrderedCollectionPage(
+            **{
+                "@context": AP_CONTEXT,
+                "id": page_url,
+                "partOf": outbox_url,
+                "totalItems": len(items),
+                "first": None,
+                "orderedItems": items,
+                "next": None,
+            }
+        ).model_dump(by_alias=True)
+
     return JSONResponse(content=content, media_type=media_type)
 
 
@@ -292,9 +372,51 @@ async def get_pinned(username: str, request: Request) -> JSONResponse:
         **_RESPONSES_406,
     },
 )
-async def get_built(username: str, request: Request) -> JSONResponse:
-    url = f"{_base_url()}/users/{username}/built"
-    content = _empty_collection(url)
+async def get_built(
+    username: str,
+    request: Request,
+    model_repo: ModelRepoDep,
+) -> JSONResponse:
+    base = _base_url()
+    actor_id = f"{base}/users/{username}"
+    built_url = f"{actor_id}/built"
     accept_mode: str = request.state.accept_mode
     media_type = "application/activity+json" if accept_mode == "ap" else "application/json"
+
+    builds = await model_repo.list_builds_by_actor(actor_id, limit=20)
+
+    items: list[dict[str, Any]] = []
+    for build in builds:
+        built_act = BuiltActivity(
+            **{
+                "@context": AP_CONTEXT,
+                "id": build.id,
+                "actor": actor_id,
+                "to": ["https://www.w3.org/ns/activitystreams#Public"],
+                "cc": [f"{actor_id}/followers"],
+                "published": build.created_at,
+                "object": build.model_version_id,
+                "material": build.material,
+                "machine": build.machine,
+                "notes": build.notes,
+            }
+        )
+        items.append(built_act.model_dump(by_alias=True, mode="json"))
+
+    page_url = f"{built_url}?page=1"
+    if not items:
+        content = _empty_collection(built_url)
+    else:
+        content = OrderedCollectionPage(
+            **{
+                "@context": AP_CONTEXT,
+                "id": page_url,
+                "partOf": built_url,
+                "totalItems": len(items),
+                "first": None,
+                "orderedItems": items,
+                "next": None,
+            }
+        ).model_dump(by_alias=True)
+
     return JSONResponse(content=content, media_type=media_type)

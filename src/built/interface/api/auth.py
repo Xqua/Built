@@ -1,8 +1,9 @@
-import secrets
+"""Auth endpoints — signup and login."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
-from built.interface.dependencies.config import settings
+from built.interface.dependencies.actors import AuthServiceDep, SignupServiceDep
+from built.interface.dependencies.db import DatabaseDep
 from built.interface.schemas.actors import (
     ActorLoginRequest,
     ActorSignupRequest,
@@ -10,10 +11,6 @@ from built.interface.schemas.actors import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-
-
-def _base_url() -> str:
-    return settings.base_url
 
 
 @router.post(
@@ -41,13 +38,31 @@ def _base_url() -> str:
         },
     },
 )
-async def signup(body: ActorSignupRequest) -> AuthTokenResponse:
-    base = _base_url()
-    # Stub: always succeeds and returns a mock token.
+async def signup(
+    body: ActorSignupRequest,
+    signup_svc: SignupServiceDep,
+    auth_svc: AuthServiceDep,
+    db: DatabaseDep,
+) -> AuthTokenResponse:
+    try:
+        actor = await signup_svc.signup(
+            username=body.username,
+            display_name=body.display_name,
+            password=body.password,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        if "already taken" in msg:
+            raise HTTPException(status_code=409, detail=msg) from exc
+        raise HTTPException(status_code=422, detail=msg) from exc
+
+    await db.commit()
+
+    token = await auth_svc.login(body.username, body.password)
     return AuthTokenResponse(
-        access_token=secrets.token_urlsafe(32),
+        access_token=token,
         token_type="bearer",
-        actor_id=f"{base}/users/{body.username}",
+        actor_id=actor.id,
     )
 
 
@@ -74,11 +89,21 @@ async def signup(body: ActorSignupRequest) -> AuthTokenResponse:
         },
     },
 )
-async def login(body: ActorLoginRequest) -> AuthTokenResponse:
-    base = _base_url()
-    # Stub: always succeeds and returns a mock token.
+async def login(
+    body: ActorLoginRequest,
+    auth_svc: AuthServiceDep,
+) -> AuthTokenResponse:
+    try:
+        token = await auth_svc.login(body.username, body.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail="invalid username or password") from exc
+
+    from built.infrastructure.config import settings as _infra_settings
+
+    actor_id = f"{_infra_settings.base_url}/users/{body.username}"
+
     return AuthTokenResponse(
-        access_token=secrets.token_urlsafe(32),
+        access_token=token,
         token_type="bearer",
-        actor_id=f"{base}/users/{body.username}",
+        actor_id=actor_id,
     )

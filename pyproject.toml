@@ -48,6 +48,7 @@ known-first-party = ["built"]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
+exclude = ["src/built/infrastructure/db/migrations"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

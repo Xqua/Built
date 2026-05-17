@@ -1,10 +1,15 @@
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Request, UploadFile
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
+from loguru import logger
 
+from built.infrastructure.federation.activities import build_create_activity
 from built.interface.dependencies.config import settings
+from built.interface.dependencies.db import ActorRepoDep, DatabaseDep, ModelRepoDep
+from built.interface.dependencies.federation import FederationSendDep
+from built.interface.dependencies.models import ModelPublishServiceDep, RemixServiceDep
 from built.interface.schemas.activities import BuiltActivity
 from built.interface.schemas.base import AP_CONTEXT, OrderedCollection
 from built.interface.schemas.models import (
@@ -407,14 +412,15 @@ async def post_pin(username: str, model_slug: str, request: Request) -> JSONResp
     status_code=201,
     summary="Remix a model",
     description=(
-        "Create a new draft model derived from the specified model. "
-        "Sets derivedFrom to the source model URI. "
-        "Returns the new draft model with derived_from populated. "
+        "Create a new model derived from the specified model. "
+        "Sets derivedFrom to the source model's AP URI. "
+        "Returns the new model version with derived_from populated. "
+        "Multipart body: model file plus metadata. "
         "Session authentication required."
     ),
     tags=["models"],
     responses={
-        201: {"description": "Remix draft created"},
+        201: {"description": "Remix created"},
         404: {
             "description": "Source model not found",
             "content": {"application/problem+json": {}},
@@ -423,29 +429,70 @@ async def post_pin(username: str, model_slug: str, request: Request) -> JSONResp
     },
 )
 async def post_remix(
-    username: str, model_slug: str, body: ModelCreateRequest, request: Request
+    username: str,
+    model_slug: str,
+    body: ModelCreateRequest,
+    request: Request,
+    remix_svc: RemixServiceDep,
+    publish_svc: ModelPublishServiceDep,
+    actor_repo: ActorRepoDep,
+    model_repo: ModelRepoDep,
+    federation_send: FederationSendDep,
+    db: DatabaseDep,
+    file: Annotated[UploadFile | None, File(description="Remix model file")] = None,
 ) -> ModelVersionREST:
-    import re
-
     base = _base_url()
-    new_slug = re.sub(r"[^a-z0-9]+", "-", body.name.lower()).strip("-") or "remix"
-    source_url = f"{base}/users/{username}/{model_slug}"
-    new_url = f"{base}/users/{username}/{new_slug}"
-    return ModelVersionREST(
-        id=f"{new_url}/v/1",
-        url=new_url,
-        name=body.name,
-        author=username,
-        version=1,
-        format=body.format,
-        license=body.license,
-        file_url="",
-        file_size=0,
-        content_hash="sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        thumbnail_url=None,
-        build_count=0,
-        pin_count=0,
-        remix_count=0,
-        published_at=datetime(2026, 5, 17, 0, 0, 0, tzinfo=UTC),
-        derived_from=source_url,
-    )
+    parent_model_url = f"{base}/users/{username}/{model_slug}"
+
+    # Resolve the author from the path username — the actor must exist locally.
+    actor_id = f"{base}/users/{username}"
+    actor_orm = await actor_repo.get_by_id(actor_id)
+    if actor_orm is None:
+        raise HTTPException(status_code=404, detail=f"Actor '{username}' not found")
+
+    file_content: bytes = b""
+    media_type_str = "application/octet-stream"
+    filename = "remix.bin"
+    if file is not None:
+        file_content = await file.read()
+        media_type_str = file.content_type or "application/octet-stream"
+        filename = file.filename or "remix.bin"
+
+    try:
+        model, version = await remix_svc.create_remix(
+            author_id=actor_id,
+            parent_model_url=parent_model_url,
+            request=body,
+            file_content=file_content,
+            media_type=media_type_str,
+            filename=filename,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        if "already taken" in msg:
+            raise HTTPException(status_code=409, detail=msg) from exc
+        raise HTTPException(status_code=422, detail=msg) from exc
+
+    await db.commit()
+
+    # Emit Create activity to followers after commit.
+    try:
+        tags = await model_repo.get_tags(model.id)
+        version_ap = await publish_svc.build_model_version_ap(model, version, tags)
+        version_ap_dict = version_ap.model_dump(by_alias=True, mode="json")
+        activity_id = f"{version.id}#create"
+        activity_json = build_create_activity(
+            actor_orm=actor_orm,
+            model_version_ap=version_ap_dict,
+            instance_domain=settings.instance_domain,
+            activity_id=activity_id,
+        )
+        await federation_send.deliver_to_followers(db, activity_json, actor_orm)
+        await db.commit()
+    except Exception:
+        logger.exception(
+            "Failed to deliver Create activity after remix — model was saved",
+            model_id=model.id,
+        )
+
+    return await publish_svc.build_model_version_rest(model, version, 0, 0)

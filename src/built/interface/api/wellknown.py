@@ -1,11 +1,16 @@
+"""Well-known discovery endpoints — WebFinger, NodeInfo, host-meta."""
+
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
+from sqlalchemy import func, select
 
+from built.infrastructure.db.models import ActorORM, ModelORM
+from built.interface.dependencies.actors import WebFingerServiceDep
 from built.interface.dependencies.config import settings
+from built.interface.dependencies.db import DatabaseDep
 from built.interface.schemas.nodeinfo import NodeInfoResponse, NodeInfoSoftware, NodeInfoUsage
-from built.interface.schemas.webfinger import WebFingerLink, WebFingerResponse
 
 # /.well-known/* endpoints are exempt from content negotiation middleware.
 # They return their canonical formats unconditionally (JRD+JSON, JSON, XML).
@@ -56,28 +61,15 @@ async def webfinger(
         str,
         Query(description="acct: URI of the resource to look up, e.g. acct:leo@built.xqua.org"),
     ],
+    wf_svc: WebFingerServiceDep,
 ) -> Response:
-    # Stub: returns a mock WebFinger for acct:leo@built.xqua.org regardless of resource value.
-    base = _base_url()
-    domain = _domain()
-    actor_url = f"{base}/users/leo"
-
-    body = WebFingerResponse(
-        subject=f"acct:leo@{domain}",
-        aliases=[actor_url],
-        links=[
-            WebFingerLink(
-                rel="self",
-                type="application/activity+json",
-                href=actor_url,
-            ),
-            WebFingerLink(
-                rel="http://webfinger.net/rel/profile-page",
-                type="text/html",
-                href=actor_url,
-            ),
-        ],
-    )
+    try:
+        body = await wf_svc.resolve(resource)
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg or "not served" in msg:
+            raise HTTPException(status_code=404, detail=msg) from exc
+        raise HTTPException(status_code=400, detail=msg) from exc
 
     return Response(
         content=body.model_dump_json(by_alias=True),
@@ -169,14 +161,22 @@ async def host_meta() -> Response:
         },
     },
 )
-async def nodeinfo_21() -> NodeInfoResponse:
+async def nodeinfo_21(db: DatabaseDep) -> NodeInfoResponse:
+    actor_count_result = await db.execute(
+        select(func.count()).select_from(ActorORM).where(ActorORM.is_local.is_(True))
+    )
+    actor_count: int = actor_count_result.scalar_one()
+
+    post_count_result = await db.execute(select(func.count()).select_from(ModelORM))
+    post_count: int = post_count_result.scalar_one()
+
     return NodeInfoResponse(
         version="2.1",
         software=NodeInfoSoftware(name="built", version="0.1.0"),
         protocols=["activitypub"],
         usage=NodeInfoUsage(
-            users={"total": 1, "activeMonth": 1, "activeHalfyear": 1},
-            localPosts=3,
+            users={"total": actor_count, "activeMonth": actor_count, "activeHalfyear": actor_count},
+            localPosts=post_count,
         ),
         openRegistrations=True,
     )

@@ -1,17 +1,24 @@
+import base64
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
 from built.interface.dependencies.config import settings
-from built.interface.schemas.base import AP_CONTEXT, OrderedCollection
-from built.interface.schemas.search import SearchResponse
+from built.interface.dependencies.db import ModelRepoDep
+from built.interface.schemas.base import AP_CONTEXT, OrderedCollection, OrderedCollectionPage
+from built.interface.schemas.search import SearchResponse, SearchResultItem
 
 router = APIRouter(prefix="/search", tags=["search"])
 
 
 def _base_url() -> str:
     return settings.base_url
+
+
+def _encode_cursor(ts_iso: str, row_id: str) -> str:
+    raw = f"{ts_iso}|{row_id}"
+    return base64.urlsafe_b64encode(raw.encode()).decode()
 
 
 @router.get(
@@ -50,6 +57,7 @@ def _base_url() -> str:
 )
 async def search(
     request: Request,
+    model_repo: ModelRepoDep,
     q: Annotated[
         str,
         Query(description="Full-text search query over model name, description, and tags"),
@@ -78,25 +86,81 @@ async def search(
     base = _base_url()
     accept_mode: str = request.state.accept_mode
 
+    # Fetch one extra item to detect whether there's a next page.
+    results, total = await model_repo.search(
+        query=q,
+        format=format,
+        license=license,
+        limit=page_size + 1,
+        cursor=cursor,
+    )
+
+    has_more = len(results) > page_size
+    page_results = results[:page_size]
+
+    next_cursor: str | None = None
+    if has_more and page_results:
+        last = page_results[-1]
+        next_cursor = _encode_cursor(last.created_at.isoformat(), last.id)
+
+    collection_url = f"{base}/search?q={q}"
+
     if accept_mode == "ap":
-        # AP response: OrderedCollection (no cursor) or OrderedCollectionPage (with cursor).
-        collection_url = f"{base}/search?q={q}"
-        content = OrderedCollection(
-            **{
-                "@context": AP_CONTEXT,
-                "id": collection_url,
-                "totalItems": 0,
-                "first": None,
-            }
-        ).model_dump(by_alias=True)
+        if cursor is None:
+            # First request: return collection envelope with first-page link.
+            first_url = f"{collection_url}&page_size={page_size}" if has_more else None
+            content = OrderedCollection(
+                **{
+                    "@context": AP_CONTEXT,
+                    "id": collection_url,
+                    "totalItems": total,
+                    "first": first_url,
+                }
+            ).model_dump(by_alias=True)
+        else:
+            next_url = (
+                f"{collection_url}&cursor={next_cursor}&page_size={page_size}"
+                if next_cursor
+                else None
+            )
+            content = OrderedCollectionPage(
+                **{
+                    "@context": AP_CONTEXT,
+                    "id": f"{collection_url}&cursor={cursor}",
+                    "partOf": collection_url,
+                    "totalItems": total,
+                    "first": None,
+                    "orderedItems": [m.id for m in page_results],
+                    "next": next_url,
+                }
+            ).model_dump(by_alias=True)
         media_type = "application/activity+json"
     else:
+        instance_domain = settings.instance_domain
+        items = [
+            SearchResultItem(
+                id=m.id,
+                url=m.id,
+                name=m.title,
+                author=m.author_id.rstrip("/").rsplit("/", 1)[-1],
+                version=1,
+                format=m.format,
+                license=m.license,
+                thumbnail_url=None,
+                build_count=0,
+                pin_count=0,
+                published_at=m.created_at,
+                instance=instance_domain,
+                relevance_score=None,
+            )
+            for m in page_results
+        ]
         content = SearchResponse(
             query=q,
-            total=0,
-            results=[],
-            next_cursor=None,
-        ).model_dump(by_alias=True)
+            total=total,
+            results=items,
+            next_cursor=next_cursor,
+        ).model_dump(by_alias=True, mode="json")
         media_type = "application/json"
 
     return JSONResponse(content=content, media_type=media_type)
