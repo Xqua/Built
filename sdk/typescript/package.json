@@ -1,0 +1,28 @@
+{
+  "name": "@built/client",
+  "version": "0.1.0",
+  "description": "TypeScript SDK for the Built federated commons API",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "generate": "openapi-typescript ../../openapi.json -o src/generated/schema.d.ts",
+    "build": "tsc",
+    "test": "node --test dist/test/smoke.test.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.8.0",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.7.0"
+  }
+}

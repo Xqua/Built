@@ -1,0 +1,300 @@
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+
+from built.interface.dependencies.config import settings
+from built.interface.schemas.actors import PersonAP, PersonREST
+from built.interface.schemas.base import AP_CONTEXT, OrderedCollection
+
+router = APIRouter(prefix="/users", tags=["actors"])
+
+# Common RFC 7807 response documentation shared across actor endpoints.
+_RESPONSES_406: dict[int | str, dict[str, Any]] = {
+    406: {
+        "description": "Accept header cannot be satisfied",
+        "content": {"application/problem+json": {}},
+    },
+}
+
+_RESPONSES_401_406: dict[int | str, dict[str, Any]] = {
+    401: {
+        "description": "HTTP Signature absent, expired, or invalid",
+        "content": {"application/problem+json": {}},
+    },
+    406: {
+        "description": "Accept header cannot be satisfied",
+        "content": {"application/problem+json": {}},
+    },
+    422: {
+        "description": "Malformed activity body or missing required fields",
+        "content": {"application/problem+json": {}},
+    },
+}
+
+
+def _base_url() -> str:
+    return settings.base_url
+
+
+def _mock_person_ap(username: str) -> dict:  # type: ignore[type-arg]
+    base = _base_url()
+    actor_url = f"{base}/users/{username}"
+    return PersonAP(
+        **{
+            "@context": AP_CONTEXT,
+            "id": actor_url,
+            "url": actor_url,
+            "name": f"{username.capitalize()} Builder",
+            "preferredUsername": username,
+            "summary": (
+                "<p>Parametric model maker. Building open hardware one commit at a time.</p>"
+            ),
+            "icon": None,
+            "inbox": f"{actor_url}/inbox",
+            "outbox": f"{actor_url}/outbox",
+            "followers": f"{actor_url}/followers",
+            "following": f"{actor_url}/following",
+            "publicKey": {
+                "id": f"{actor_url}#main-key",
+                "owner": actor_url,
+                "publicKeyPem": (
+                    "-----BEGIN PUBLIC KEY-----\n"
+                    "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2a2rwplBQLF29amygykE\n"
+                    "MmYz0+Kcj3bKBp29WNiidNUFTMaIV/TRFoCBMBn3frBMeEG3uyMSW5NBo1BN7MKe\n"
+                    "-----END PUBLIC KEY-----\n"
+                ),
+            },
+            "published": datetime(2026, 1, 15, 10, 0, 0, tzinfo=UTC),
+        }
+    ).model_dump(by_alias=True, mode="json")
+
+
+def _mock_person_rest(username: str) -> dict:  # type: ignore[type-arg]
+    base = _base_url()
+    return PersonREST(
+        id=f"{base}/users/{username}",
+        username=username,
+        display_name=f"{username.capitalize()} Builder",
+        bio="Parametric model maker. Building open hardware one commit at a time.",
+        avatar_url=None,
+        model_count=3,
+        follower_count=12,
+        following_count=5,
+        joined_at=datetime(2026, 1, 15, 10, 0, 0, tzinfo=UTC),
+    ).model_dump(by_alias=True, mode="json")
+
+
+def _empty_collection(url: str) -> dict:  # type: ignore[type-arg]
+    return OrderedCollection(
+        **{"@context": AP_CONTEXT, "id": url, "totalItems": 0, "first": None}
+    ).model_dump(by_alias=True)
+
+
+@router.get(
+    "/{username}",
+    response_model=None,
+    status_code=200,
+    summary="Get actor profile",
+    description=(
+        "Returns the ActivityPub Person object for the given username. "
+        "Responds with full JSON-LD when Accept is application/activity+json "
+        "or application/ld+json with the ActivityStreams profile. "
+        "Responds with the simplified REST shape when Accept is application/json. "
+        "Includes the actor's publicKey object required for HTTP Signature verification."
+    ),
+    tags=["actors"],
+    responses={
+        200: {
+            "description": "Person document (AP or REST based on Accept header)",
+            "content": {
+                "application/activity+json": {},
+                "application/json": {},
+            },
+        },
+        **_RESPONSES_406,
+    },
+)
+async def get_actor(username: str, request: Request) -> JSONResponse:
+    accept_mode: str = request.state.accept_mode
+    if accept_mode == "ap":
+        content = _mock_person_ap(username)
+        media_type = "application/activity+json"
+    else:
+        content = _mock_person_rest(username)
+        media_type = "application/json"
+    return JSONResponse(content=content, media_type=media_type)
+
+
+@router.post(
+    "/{username}/inbox",
+    response_model=None,
+    status_code=202,
+    summary="Receive federated activity",
+    description=(
+        "ActivityPub inbox endpoint. Accepts signed federated activities from "
+        "remote actors. "
+        "HTTP Signature (Cavage draft-12, RSA-SHA256) MUST be present on every "
+        "inbound request. Required signed headers: (request-target), host, date, digest. "
+        "Returns 202 on first receipt (activity accepted for async processing). "
+        "Returns 200 if the same Activity.id was already received (idempotent). "
+        "Returns 401 if the HTTP Signature is absent, expired, or fails verification. "
+        "Returns 422 if the activity body is malformed or missing required fields. "
+        "In this stub, signature verification is not performed — all valid bodies return 202."
+    ),
+    tags=["actors"],
+    responses={**_RESPONSES_401_406},
+)
+async def post_inbox(username: str, request: Request) -> JSONResponse:
+    # Stub: always returns 202 Accepted regardless of activity content.
+    # Production implementation must verify HTTP Signature before any write.
+    return JSONResponse(
+        content={"status": "accepted"},
+        status_code=202,
+        media_type="application/json",
+    )
+
+
+@router.get(
+    "/{username}/outbox",
+    response_model=None,
+    status_code=200,
+    summary="Get actor outbox",
+    description=(
+        "Returns a paginated OrderedCollection of activities published by this actor. "
+        "Without a cursor, returns the collection envelope with totalItems and first page link. "
+        "Pass ?cursor=<opaque> to fetch a specific page (OrderedCollectionPage). "
+        "See pagination spec in api-design §3."
+    ),
+    tags=["actors"],
+    responses={
+        200: {
+            "description": "OrderedCollection envelope",
+            "content": {
+                "application/activity+json": {},
+                "application/json": {},
+            },
+        },
+        **_RESPONSES_406,
+    },
+)
+async def get_outbox(username: str, request: Request) -> JSONResponse:
+    url = f"{_base_url()}/users/{username}/outbox"
+    content = _empty_collection(url)
+    accept_mode: str = request.state.accept_mode
+    media_type = "application/activity+json" if accept_mode == "ap" else "application/json"
+    return JSONResponse(content=content, media_type=media_type)
+
+
+@router.get(
+    "/{username}/followers",
+    response_model=None,
+    status_code=200,
+    summary="Get actor followers",
+    description=(
+        "Returns a paginated OrderedCollection of actor URIs that follow this actor. "
+        "Collection items are actor URIs (strings), not full Person objects."
+    ),
+    tags=["actors"],
+    responses={
+        200: {
+            "description": "OrderedCollection of follower URIs",
+            "content": {
+                "application/activity+json": {},
+                "application/json": {},
+            },
+        },
+        **_RESPONSES_406,
+    },
+)
+async def get_followers(username: str, request: Request) -> JSONResponse:
+    url = f"{_base_url()}/users/{username}/followers"
+    content = _empty_collection(url)
+    accept_mode: str = request.state.accept_mode
+    media_type = "application/activity+json" if accept_mode == "ap" else "application/json"
+    return JSONResponse(content=content, media_type=media_type)
+
+
+@router.get(
+    "/{username}/following",
+    response_model=None,
+    status_code=200,
+    summary="Get actor following",
+    description=("Returns a paginated OrderedCollection of actor URIs that this actor follows."),
+    tags=["actors"],
+    responses={
+        200: {
+            "description": "OrderedCollection of following URIs",
+            "content": {
+                "application/activity+json": {},
+                "application/json": {},
+            },
+        },
+        **_RESPONSES_406,
+    },
+)
+async def get_following(username: str, request: Request) -> JSONResponse:
+    url = f"{_base_url()}/users/{username}/following"
+    content = _empty_collection(url)
+    accept_mode: str = request.state.accept_mode
+    media_type = "application/activity+json" if accept_mode == "ap" else "application/json"
+    return JSONResponse(content=content, media_type=media_type)
+
+
+@router.get(
+    "/{username}/pinned",
+    response_model=None,
+    status_code=200,
+    summary="Get actor pinned models",
+    description=(
+        "Returns a paginated OrderedCollection of Model URIs pinned by this actor. "
+        "Pinned models are replicated to the instance's IPFS node."
+    ),
+    tags=["actors"],
+    responses={
+        200: {
+            "description": "OrderedCollection of pinned Model URIs",
+            "content": {
+                "application/activity+json": {},
+                "application/json": {},
+            },
+        },
+        **_RESPONSES_406,
+    },
+)
+async def get_pinned(username: str, request: Request) -> JSONResponse:
+    url = f"{_base_url()}/users/{username}/pinned"
+    content = _empty_collection(url)
+    accept_mode: str = request.state.accept_mode
+    media_type = "application/activity+json" if accept_mode == "ap" else "application/json"
+    return JSONResponse(content=content, media_type=media_type)
+
+
+@router.get(
+    "/{username}/built",
+    response_model=None,
+    status_code=200,
+    summary="Get actor built activities",
+    description=(
+        "Returns a paginated OrderedCollection of Built activities submitted by this actor. "
+        "Each item is a Built activity recording a physical realisation of a model."
+    ),
+    tags=["actors"],
+    responses={
+        200: {
+            "description": "OrderedCollection of Built activity objects",
+            "content": {
+                "application/activity+json": {},
+                "application/json": {},
+            },
+        },
+        **_RESPONSES_406,
+    },
+)
+async def get_built(username: str, request: Request) -> JSONResponse:
+    url = f"{_base_url()}/users/{username}/built"
+    content = _empty_collection(url)
+    accept_mode: str = request.state.accept_mode
+    media_type = "application/activity+json" if accept_mode == "ap" else "application/json"
+    return JSONResponse(content=content, media_type=media_type)
