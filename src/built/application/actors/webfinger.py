@@ -8,7 +8,7 @@ from built.interface.schemas.webfinger import WebFingerLink, WebFingerResponse
 
 class _SettingsProtocol(Protocol):
     @property
-    def instance_domain(self) -> str: ...
+    def instance_domain(self) -> str: ...  # pragma: no cover — unreachable: Protocol stub
 
 
 class WebFingerService:

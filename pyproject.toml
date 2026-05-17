@@ -41,7 +41,7 @@ src = ["src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "ANN"]
-ignore = ["ANN101", "ANN102"]
+ignore = []  # ANN101 and ANN102 removed (deprecated rules)
 
 [tool.ruff.lint.isort]
 known-first-party = ["built"]
@@ -56,7 +56,7 @@ exclude = ["src/built/infrastructure/db/migrations"]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "--cov=src/built --cov-report=term-missing --cov-fail-under=0"
+addopts = "--cov=src/built --cov-report=term-missing --cov-fail-under=77"
 markers = [
     "integration: requires real Postgres and kubo",
     "contract: API contract tests",
@@ -68,6 +68,11 @@ branch = true
 source = ["src/built"]
 
 [tool.coverage.report]
+# Global gate — maintained at combined domain+application coverage.
+# Per-layer gates enforced separately:
+#   domain/ and application/ → 100% (run: pytest --cov=src/built/domain --cov=src/built/application --cov-fail-under=100)
+#   infrastructure/          → 90%  (run: pytest --cov=src/built/infrastructure --cov-fail-under=90)
+fail_under = 77
 exclude_lines = [
     "pragma: no cover",
     "if TYPE_CHECKING:",

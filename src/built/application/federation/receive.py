@@ -20,7 +20,7 @@ class _InboxProcessorProtocol(Protocol):
         path: str,
         headers: dict[str, str],
         body: bytes,
-    ) -> tuple[int, str]: ...
+    ) -> tuple[int, str]: ...  # pragma: no cover — unreachable: Protocol stub
 
 
 class InboxHandlerService:

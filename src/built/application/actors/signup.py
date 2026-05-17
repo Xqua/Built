@@ -18,10 +18,10 @@ _pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 class _SettingsProtocol(Protocol):
     @property
-    def instance_domain(self) -> str: ...
+    def instance_domain(self) -> str: ...  # pragma: no cover — unreachable: Protocol stub
 
     @property
-    def base_url(self) -> str: ...
+    def base_url(self) -> str: ...  # pragma: no cover — unreachable: Protocol stub
 
 
 def _to_domain(orm: _ActorLike) -> Actor:

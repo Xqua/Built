@@ -6,38 +6,85 @@ services:
     env_file:
       - .env
     depends_on:
-      - postgres
-      - redis
-      - kubo
-    command: uvicorn built.main:app --host 0.0.0.0 --port 8000
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kubo:
+        condition: service_healthy
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn built.main:app --host 0.0.0.0 --port 8000 --workers 2"
+    networks:
+      - built-internal
+    deploy:
+      resources:
+        limits:
+          memory: 512m
 
   postgres:
     image: postgres:16-alpine
-    ports:
-      - "5432:5432"
     environment:
       POSTGRES_USER: built
       POSTGRES_PASSWORD: built
       POSTGRES_DB: built
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U built -d built"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - built-internal
+    deploy:
+      resources:
+        limits:
+          memory: 512m
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - built-internal
+    deploy:
+      resources:
+        limits:
+          memory: 128m
 
   kubo:
     image: ipfs/kubo:latest
     ports:
-      - "4001:4001"   # libp2p swarm
-      - "5001:5001"   # RPC API
-      - "8080:8080"   # HTTP gateway
+      - "4001:4001"   # libp2p swarm (must be reachable by peers)
+      - "8080:8080"   # HTTP gateway (public read access)
+      # 5001 (RPC API) is intentionally not exposed to the host in production
     volumes:
       - kubo_data:/data/ipfs
       - kubo_staging:/export
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:5001/api/v0/id || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - built-internal
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+networks:
+  built-internal:
+    driver: bridge
 
 volumes:
   postgres_data:
+  redis_data:
   kubo_data:
   kubo_staging:

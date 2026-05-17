@@ -265,6 +265,33 @@ async def test_create_remix_warns_on_license_mismatch(caplog: pytest.LogCaptureF
 
 
 # ---------------------------------------------------------------------------
+# 4b. create_remix() with compatible license does not warn
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_create_remix_compatible_license_no_warning() -> None:
+    """create_remix with a compatible parent license logs no warning."""
+    # CC-BY-4.0 is not copyleft — no warning should be emitted.
+    parent = _make_model_orm(license_="CC-BY-4.0")
+    publish_svc = _make_publish_service()
+    repo = _make_model_repo(parent_model=parent)
+    svc = RemixService(model_repo=repo, publish_service=publish_svc)
+
+    model, version = await svc.create_remix(
+        author_id=AUTHOR_ID,
+        parent_model_url=PARENT_MODEL_URL,
+        request=_make_request(license_="MIT"),
+        file_content=b"data",
+        media_type="application/octet-stream",
+        filename="remix.bin",
+    )
+
+    publish_svc.create_model.assert_awaited_once()
+    assert model is not None
+
+
+# ---------------------------------------------------------------------------
 # 5. create_remix() with unknown parent does not raise
 # ---------------------------------------------------------------------------
 

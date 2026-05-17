@@ -8,15 +8,17 @@ from typing import Protocol
 
 
 class IPFSPort(Protocol):
-    async def add(self, content: bytes, filename: str) -> str: ...
+    async def add(
+        self, content: bytes, filename: str
+    ) -> str: ...  # pragma: no cover — unreachable: Protocol stub
 
-    async def pin_add(self, cid: str) -> None: ...
+    async def pin_add(self, cid: str) -> None: ...  # pragma: no cover — unreachable: Protocol stub
 
-    async def pin_ls(self, cid: str) -> bool: ...
+    async def pin_ls(self, cid: str) -> bool: ...  # pragma: no cover — unreachable: Protocol stub
 
-    def gateway_url_for(self, cid: str) -> str: ...
+    def gateway_url_for(self, cid: str) -> str: ...  # pragma: no cover — unreachable: Protocol stub
 
-    def ipfs_uri(self, cid: str) -> str: ...
+    def ipfs_uri(self, cid: str) -> str: ...  # pragma: no cover — unreachable: Protocol stub
 
 
 class SignatureService(Protocol):
@@ -28,7 +30,7 @@ class SignatureService(Protocol):
         body: bytes | None,
         private_key_pem: str,
         key_id: str,
-    ) -> dict[str, str]: ...
+    ) -> dict[str, str]: ...  # pragma: no cover — unreachable: Protocol stub
 
     async def verify_request(
         self,
@@ -37,9 +39,11 @@ class SignatureService(Protocol):
         headers: dict[str, str],
         body: bytes | None,
         public_key_pem: str,
-    ) -> bool: ...
+    ) -> bool: ...  # pragma: no cover — unreachable: Protocol stub
 
-    def generate_keypair(self) -> tuple[str, str]: ...
+    def generate_keypair(
+        self,
+    ) -> tuple[str, str]: ...  # pragma: no cover — unreachable: Protocol stub
 
 
 class DeliveryQueuePort(Protocol):
@@ -53,4 +57,4 @@ class DeliveryQueuePort(Protocol):
         actor_id: str,
         private_key_pem: str,
         key_id: str,
-    ) -> object: ...
+    ) -> object: ...  # pragma: no cover — unreachable: Protocol stub

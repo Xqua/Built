@@ -16,7 +16,7 @@ _TOKEN_LIFETIME_DAYS = 7
 
 class _SettingsProtocol(Protocol):
     @property
-    def secret_key(self) -> str: ...
+    def secret_key(self) -> str: ...  # pragma: no cover — unreachable: Protocol stub
 
 
 class AuthService:

@@ -16,7 +16,7 @@ from built.domain.models.ports import (
 
 class _SettingsProtocol(Protocol):
     @property
-    def base_url(self) -> str: ...
+    def base_url(self) -> str: ...  # pragma: no cover — unreachable: Protocol stub
 
 
 class ModelInteractionService:

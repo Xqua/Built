@@ -1,9 +1,12 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from loguru import logger
+from sqlalchemy import text
 from starlette.exceptions import HTTPException
 
 from built.interface.api.activities import router as activities_router
@@ -24,12 +27,81 @@ from built.interface.api.wellknown import router as wellknown_router
 from built.interface.dependencies.config import settings
 from built.interface.middleware.content_negotiation import ContentNegotiationMiddleware
 from built.interface.middleware.correlation import CorrelationMiddleware
+from built.interface.middleware.logging_mw import RequestLoggingMiddleware
+
+
+async def _check_db() -> str:
+    """Verify database connectivity. Returns 'ok' or 'error'."""
+    from built.infrastructure.db.base import AsyncSessionLocal
+
+    if AsyncSessionLocal is None:
+        return "error"
+    try:
+        async with AsyncSessionLocal() as session:
+            await session.execute(text("SELECT 1"))
+        return "ok"
+    except Exception:
+        logger.exception("Startup DB health check failed")
+        return "error"
+
+
+async def _check_kubo() -> str:
+    """Verify kubo connectivity via GET /api/v0/id. Returns 'ok' or 'error'."""
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.post(f"{settings.kubo_api_url}/api/v0/id")
+            response.raise_for_status()
+        return "ok"
+    except Exception:
+        logger.error("Startup kubo health check failed", kubo_url=settings.kubo_api_url)
+        return "error"
+
+
+async def _check_redis() -> str:
+    """Verify Redis connectivity via PING. Returns 'ok' or 'error'."""
+    try:
+        import redis.asyncio as aioredis
+
+        # Redis type is generic only in some versions; cast to avoid type-arg errors.
+        client = aioredis.from_url(settings.redis_url)
+        try:
+            await client.ping()  # type: ignore[misc]
+        finally:
+            await client.aclose()
+        return "ok"
+    except Exception:
+        logger.error("Startup Redis health check failed", redis_url=settings.redis_url)
+        return "error"
 
 
 @asynccontextmanager
 async def async_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    # Startup: infrastructure clients and background tasks are wired here in later rounds.
     logger.info("Built starting up", instance_domain=settings.instance_domain)
+
+    # Initialise the DB engine from settings so the session factory is available.
+    from built.infrastructure.config import settings as infra_settings
+    from built.infrastructure.db.base import create_engine_from_settings
+
+    create_engine_from_settings(infra_settings)
+
+    # Startup health checks — log errors but don't crash; /health/detailed reports state.
+    db_status = await _check_db()
+    kubo_status = await _check_kubo()
+    redis_status = await _check_redis()
+
+    if db_status != "ok":
+        logger.error("Database unreachable at startup")
+    if kubo_status != "ok":
+        logger.error("Kubo unreachable at startup")
+    if redis_status != "ok":
+        logger.error("Redis unreachable at startup")
+
+    logger.info(
+        "Startup health checks complete",
+        db=db_status,
+        kubo=kubo_status,
+        redis=redis_status,
+    )
 
     yield
 
@@ -51,8 +123,10 @@ def create_app() -> FastAPI:
 
     # Middleware order in Starlette is LIFO: the last .add_middleware() call wraps
     # the outermost layer, so CorrelationMiddleware runs first, binding the
-    # correlation ID before ContentNegotiationMiddleware logs anything.
+    # correlation ID before RequestLoggingMiddleware or ContentNegotiationMiddleware
+    # processes the request.
     app.add_middleware(ContentNegotiationMiddleware)
+    app.add_middleware(RequestLoggingMiddleware)
     app.add_middleware(CorrelationMiddleware)
 
     # Global RFC 7807 exception handlers — registered on the app, not individual routers.
@@ -78,5 +152,24 @@ def create_app() -> FastAPI:
     app.include_router(ipfs_router)
     app.include_router(search_router)
     app.include_router(auth_router)
+
+    # Detailed health endpoint — reports each dependency status independently.
+    @app.get(
+        "/health/detailed",
+        response_model=None,
+        status_code=200,
+        summary="Detailed dependency health",
+        tags=["health"],
+    )
+    async def health_detailed() -> JSONResponse:
+        """Returns per-dependency health status for each backing service."""
+        db_status = await _check_db()
+        kubo_status = await _check_kubo()
+        redis_status = await _check_redis()
+        overall_ok = db_status == "ok" and kubo_status == "ok" and redis_status == "ok"
+        return JSONResponse(
+            content={"db": db_status, "kubo": kubo_status, "redis": redis_status},
+            status_code=200 if overall_ok else 503,
+        )
 
     return app

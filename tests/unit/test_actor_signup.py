@@ -157,6 +157,15 @@ async def test_generated_keypair_is_valid_rsa2048() -> None:
 
 
 @pytest.mark.asyncio
+async def test_invalid_username_raises_value_error() -> None:
+    """signup() raises ValueError for usernames that don't match the allowed pattern."""
+    repo = AsyncMock()
+    svc = _make_service(repo)
+    with pytest.raises(ValueError, match="username must be"):
+        await svc.signup("INVALID_CAPS", "Bad User", "securepassword123")
+
+
+@pytest.mark.asyncio
 async def test_actor_id_equals_https_domain_users_username() -> None:
     """Actor.id is exactly https://{domain}/users/{username}."""
     domain = "example.social"

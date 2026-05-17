@@ -23,7 +23,7 @@ from built.interface.schemas.models import (
 
 class _SettingsProtocol(Protocol):
     @property
-    def base_url(self) -> str: ...
+    def base_url(self) -> str: ...  # pragma: no cover — unreachable: Protocol stub
 
 
 def _slugify(name: str) -> str:

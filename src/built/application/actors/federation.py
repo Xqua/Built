@@ -11,18 +11,20 @@ from built.interface.schemas.base import AP_CONTEXT
 
 
 class _HttpResponse(Protocol):
-    def raise_for_status(self) -> None: ...
+    def raise_for_status(self) -> None: ...  # pragma: no cover — unreachable: Protocol stub
 
-    def json(self) -> object: ...
+    def json(self) -> object: ...  # pragma: no cover — unreachable: Protocol stub
 
 
 class _HttpClient(Protocol):
-    async def get(self, url: str, *, headers: dict[str, str]) -> _HttpResponse: ...
+    async def get(
+        self, url: str, *, headers: dict[str, str]
+    ) -> _HttpResponse: ...  # pragma: no cover — unreachable: Protocol stub
 
 
 class _SettingsProtocol(Protocol):
     @property
-    def instance_domain(self) -> str: ...
+    def instance_domain(self) -> str: ...  # pragma: no cover — unreachable: Protocol stub
 
 
 def _orm_to_domain(orm: _ActorLike) -> Actor:
