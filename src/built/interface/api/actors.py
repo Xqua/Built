@@ -4,8 +4,9 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from built.interface.dependencies.config import settings
-from built.interface.dependencies.db import ModelRepoDep
+from built.interface.dependencies.actors import SettingsDep
+from built.interface.dependencies.db import ActorRepoDep, DatabaseDep, ModelRepoDep
+from built.interface.dependencies.federation import InboxHandlerServiceDep
 from built.interface.schemas.activities import BuiltActivity, CreateActivity
 from built.interface.schemas.actors import PersonAP, PersonREST
 from built.interface.schemas.base import AP_CONTEXT, OrderedCollection, OrderedCollectionPage
@@ -37,12 +38,7 @@ _RESPONSES_401_406: dict[int | str, dict[str, Any]] = {
 }
 
 
-def _base_url() -> str:
-    return settings.base_url
-
-
-def _mock_person_ap(username: str) -> dict:  # type: ignore[type-arg]
-    base = _base_url()
+def _mock_person_ap(username: str, base: str) -> dict:  # type: ignore[type-arg]
     actor_url = f"{base}/users/{username}"
     return PersonAP(
         **{
@@ -74,8 +70,7 @@ def _mock_person_ap(username: str) -> dict:  # type: ignore[type-arg]
     ).model_dump(by_alias=True, mode="json")
 
 
-def _mock_person_rest(username: str) -> dict:  # type: ignore[type-arg]
-    base = _base_url()
+def _mock_person_rest(username: str, base: str) -> dict:  # type: ignore[type-arg]
     return PersonREST(
         id=f"{base}/users/{username}",
         username=username,
@@ -116,17 +111,72 @@ def _empty_collection(url: str) -> dict:  # type: ignore[type-arg]
                 "application/json": {},
             },
         },
+        404: {
+            "description": "Actor not found",
+            "content": {"application/problem+json": {}},
+        },
         **_RESPONSES_406,
     },
 )
-async def get_actor(username: str, request: Request) -> JSONResponse:
+async def get_actor(
+    username: str,
+    request: Request,
+    cfg: SettingsDep,
+    actor_repo: ActorRepoDep,
+) -> JSONResponse:
+    base = cfg.base_url
     accept_mode: str = request.state.accept_mode
-    if accept_mode == "ap":
-        content = _mock_person_ap(username)
-        media_type = "application/activity+json"
+
+    # Try to look up the actor from the database first; fall back to mock if not found.
+    actor_orm = await actor_repo.get_local_by_username(username)
+
+    if actor_orm is not None:
+        actor_url = actor_orm.id
+        if accept_mode == "ap":
+            content = PersonAP(
+                **{
+                    "@context": AP_CONTEXT,
+                    "id": actor_url,
+                    "url": actor_url,
+                    "name": actor_orm.display_name or username.capitalize(),
+                    "preferredUsername": username,
+                    "summary": actor_orm.bio or "",
+                    "icon": None,
+                    "inbox": actor_orm.inbox_url,
+                    "outbox": actor_orm.outbox_url,
+                    "followers": actor_orm.followers_url,
+                    "following": actor_orm.following_url,
+                    "publicKey": {
+                        "id": f"{actor_url}#main-key",
+                        "owner": actor_url,
+                        "publicKeyPem": actor_orm.public_key_pem,
+                    },
+                    "published": actor_orm.created_at,
+                }
+            ).model_dump(by_alias=True, mode="json")
+            media_type = "application/activity+json"
+        else:
+            content = PersonREST(
+                id=actor_url,
+                username=username,
+                display_name=actor_orm.display_name or username.capitalize(),
+                bio=actor_orm.bio,
+                avatar_url=actor_orm.avatar_url,
+                model_count=0,
+                follower_count=0,
+                following_count=0,
+                joined_at=actor_orm.created_at,
+            ).model_dump(by_alias=True, mode="json")
+            media_type = "application/json"
     else:
-        content = _mock_person_rest(username)
-        media_type = "application/json"
+        # Fall back to mock data when actor is not in the database.
+        if accept_mode == "ap":
+            content = _mock_person_ap(username, base)
+            media_type = "application/activity+json"
+        else:
+            content = _mock_person_rest(username, base)
+            media_type = "application/json"
+
     return JSONResponse(content=content, media_type=media_type)
 
 
@@ -143,18 +193,37 @@ async def get_actor(username: str, request: Request) -> JSONResponse:
         "Returns 202 on first receipt (activity accepted for async processing). "
         "Returns 200 if the same Activity.id was already received (idempotent). "
         "Returns 401 if the HTTP Signature is absent, expired, or fails verification. "
-        "Returns 422 if the activity body is malformed or missing required fields. "
-        "In this stub, signature verification is not performed — all valid bodies return 202."
+        "Returns 422 if the activity body is malformed or missing required fields."
     ),
     tags=["actors"],
     responses={**_RESPONSES_401_406},
 )
-async def post_inbox(username: str, request: Request) -> JSONResponse:
-    # Stub: always returns 202 Accepted regardless of activity content.
-    # Production implementation must verify HTTP Signature before any write.
+async def post_inbox(
+    username: str,
+    request: Request,
+    db: DatabaseDep,
+    inbox_handler: InboxHandlerServiceDep,
+) -> JSONResponse:
+    body = await request.body()
+    headers = dict(request.headers)
+    method = request.method
+    path = request.url.path
+
+    status_code, message = await inbox_handler.handle_inbox_post(
+        session=db,
+        method=method,
+        path=path,
+        headers=headers,
+        body=body,
+    )
+
+    # Commit the session so writes from the inbox processor are persisted.
+    if status_code in (200, 202):
+        await db.commit()
+
     return JSONResponse(
-        content={"status": "accepted"},
-        status_code=202,
+        content={"status": message},
+        status_code=status_code,
         media_type="application/json",
     )
 
@@ -186,8 +255,9 @@ async def get_outbox(
     username: str,
     request: Request,
     model_repo: ModelRepoDep,
+    cfg: SettingsDep,
 ) -> JSONResponse:
-    base = _base_url()
+    base = cfg.base_url
     actor_id = f"{base}/users/{username}"
     outbox_url = f"{actor_id}/outbox"
     accept_mode: str = request.state.accept_mode
@@ -288,8 +358,8 @@ async def get_outbox(
         **_RESPONSES_406,
     },
 )
-async def get_followers(username: str, request: Request) -> JSONResponse:
-    url = f"{_base_url()}/users/{username}/followers"
+async def get_followers(username: str, request: Request, cfg: SettingsDep) -> JSONResponse:
+    url = f"{cfg.base_url}/users/{username}/followers"
     content = _empty_collection(url)
     accept_mode: str = request.state.accept_mode
     media_type = "application/activity+json" if accept_mode == "ap" else "application/json"
@@ -314,8 +384,8 @@ async def get_followers(username: str, request: Request) -> JSONResponse:
         **_RESPONSES_406,
     },
 )
-async def get_following(username: str, request: Request) -> JSONResponse:
-    url = f"{_base_url()}/users/{username}/following"
+async def get_following(username: str, request: Request, cfg: SettingsDep) -> JSONResponse:
+    url = f"{cfg.base_url}/users/{username}/following"
     content = _empty_collection(url)
     accept_mode: str = request.state.accept_mode
     media_type = "application/activity+json" if accept_mode == "ap" else "application/json"
@@ -343,8 +413,8 @@ async def get_following(username: str, request: Request) -> JSONResponse:
         **_RESPONSES_406,
     },
 )
-async def get_pinned(username: str, request: Request) -> JSONResponse:
-    url = f"{_base_url()}/users/{username}/pinned"
+async def get_pinned(username: str, request: Request, cfg: SettingsDep) -> JSONResponse:
+    url = f"{cfg.base_url}/users/{username}/pinned"
     content = _empty_collection(url)
     accept_mode: str = request.state.accept_mode
     media_type = "application/activity+json" if accept_mode == "ap" else "application/json"
@@ -376,8 +446,9 @@ async def get_built(
     username: str,
     request: Request,
     model_repo: ModelRepoDep,
+    cfg: SettingsDep,
 ) -> JSONResponse:
-    base = _base_url()
+    base = cfg.base_url
     actor_id = f"{base}/users/{username}"
     built_url = f"{actor_id}/built"
     accept_mode: str = request.state.accept_mode

@@ -4,16 +4,12 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
-from built.interface.dependencies.config import settings
+from built.interface.dependencies.actors import SettingsDep
 from built.interface.dependencies.db import ModelRepoDep
 from built.interface.schemas.base import AP_CONTEXT, OrderedCollection, OrderedCollectionPage
 from built.interface.schemas.search import SearchResponse, SearchResultItem
 
 router = APIRouter(prefix="/search", tags=["search"])
-
-
-def _base_url() -> str:
-    return settings.base_url
 
 
 def _encode_cursor(ts_iso: str, row_id: str) -> str:
@@ -58,6 +54,7 @@ def _encode_cursor(ts_iso: str, row_id: str) -> str:
 async def search(
     request: Request,
     model_repo: ModelRepoDep,
+    cfg: SettingsDep,
     q: Annotated[
         str,
         Query(description="Full-text search query over model name, description, and tags"),
@@ -83,7 +80,7 @@ async def search(
         Query(description="Items per page. Default 20, maximum 100.", ge=1, le=100),
     ] = 20,
 ) -> JSONResponse:
-    base = _base_url()
+    base = cfg.base_url
     accept_mode: str = request.state.accept_mode
 
     # Fetch one extra item to detect whether there's a next page.
@@ -136,7 +133,7 @@ async def search(
             ).model_dump(by_alias=True)
         media_type = "application/activity+json"
     else:
-        instance_domain = settings.instance_domain
+        instance_domain = cfg.instance_domain
         items = [
             SearchResultItem(
                 id=m.id,

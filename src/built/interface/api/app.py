@@ -63,9 +63,9 @@ async def _check_redis() -> str:
         import redis.asyncio as aioredis
 
         # Redis type is generic only in some versions; cast to avoid type-arg errors.
-        client = aioredis.from_url(settings.redis_url)
+        client = aioredis.from_url(settings.redis_url)  # type: ignore[no-untyped-call]
         try:
-            await client.ping()  # type: ignore[misc]
+            await client.ping()
         finally:
             await client.aclose()
         return "ok"

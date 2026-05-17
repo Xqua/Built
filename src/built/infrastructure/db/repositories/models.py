@@ -89,14 +89,38 @@ class ModelRepository:
         limit: int,
         cursor: str | None,
     ) -> tuple[list[ModelORM], int]:
-        """Full-text search over title + description using PostgreSQL tsvector.
+        """Full-text search over title + description.
+
+        Uses PostgreSQL tsvector when available.  Falls back to a case-insensitive
+        LIKE filter against SQLite (and any other backend that does not support
+        ``plainto_tsquery``).  The fallback is used in federation smoke tests which
+        run against in-memory SQLite; integration tests use real Postgres.
 
         Returns (results, total_count). Cursor paginates by (created_at, id).
         """
-        tsquery = func.plainto_tsquery("english", query)
-        tsvec = func.to_tsvector("english", ModelORM.title + " " + ModelORM.description)
+        # Detect the backend dialect from the underlying sync session's bind.
+        # AsyncSession wraps a sync Session; the sync session exposes get_bind().
+        try:
+            bind = self.session.sync_session.get_bind()  # type: ignore[attr-defined, unused-ignore]
+            dialect_name: str = bind.dialect.name
+        except Exception:
+            dialect_name = ""
 
-        base_filter = tsvec.op("@@")(tsquery)
+        base_filter: object  # ColumnElement[bool] — exact type differs by dialect
+        if dialect_name == "postgresql":
+            tsquery = func.plainto_tsquery("english", query)
+            tsvec = func.to_tsvector("english", ModelORM.title + " " + ModelORM.description)
+            base_filter = tsvec.op("@@")(tsquery)
+            order_by = [
+                func.ts_rank(tsvec, tsquery).desc(),
+                ModelORM.created_at.desc(),
+                ModelORM.id,
+            ]
+        else:
+            # SQLite-compatible fallback: LIKE match against title or description.
+            like_term = f"%{query}%"
+            base_filter = ModelORM.title.ilike(like_term) | ModelORM.description.ilike(like_term)
+            order_by = [ModelORM.created_at.desc(), ModelORM.id]
 
         stmt = select(ModelORM).where(base_filter)
         count_stmt = select(func.count()).select_from(ModelORM).where(base_filter)
@@ -108,12 +132,7 @@ class ModelRepository:
             stmt = stmt.where(ModelORM.license == license)
             count_stmt = count_stmt.where(ModelORM.license == license)
 
-        # Rank by FTS relevance, then stabilise by id for consistent pagination.
-        stmt = stmt.order_by(
-            func.ts_rank(tsvec, tsquery).desc(),
-            ModelORM.created_at.desc(),
-            ModelORM.id,
-        )
+        stmt = stmt.order_by(*order_by)
 
         if cursor is not None:
             after_ts, after_id = _decode_cursor(cursor)

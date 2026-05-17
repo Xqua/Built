@@ -147,6 +147,8 @@ async def test_migrations_idempotent(db_url, settings_obj):
     migrations that have already been applied.  This test confirms no error is
     raised when upgrade is called twice.
     """
+    import concurrent.futures
+
     from alembic import command
     from alembic.config import Config
 
@@ -155,8 +157,11 @@ async def test_migrations_idempotent(db_url, settings_obj):
     alembic_cfg.set_main_option("sqlalchemy.url", sync_url)
     alembic_cfg.set_main_option("script_location", "src/built/infrastructure/db/migrations")
 
-    # Should not raise — already at head.
-    command.upgrade(alembic_cfg, "head")
+    # Run in a thread: env.py calls asyncio.run() internally, which fails when
+    # called from a running event loop (this is an async test).
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(command.upgrade, alembic_cfg, "head")
+        future.result()  # Should not raise — already at head.
 
 
 @pytest.mark.integration

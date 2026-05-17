@@ -111,13 +111,19 @@ def settings_obj(db_url: str, kubo_api_url: str, kubo_gateway_url: str):
 # ---------------------------------------------------------------------------
 
 
-@pytest_asyncio.fixture(scope="session")
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def engine(db_url: str, settings_obj):  # noqa: ARG001 — settings_obj forces env to be patched
     """Create an async engine and run all Alembic migrations from scratch.
 
     Migrations are run synchronously via Alembic's ``command.upgrade`` so that
     the full migration chain is exercised (not just ``create_all``).
+
+    Alembic's env.py calls ``asyncio.run()`` internally.  Running that from
+    inside a running event loop raises RuntimeError, so we offload the
+    migration call to a worker thread (which has no running loop of its own).
     """
+    import concurrent.futures
+
     # Run migrations with a plain psycopg2-compatible sync URL.
     # db_url is "postgresql+asyncpg://..." — strip the +asyncpg driver suffix so
     # Alembic (which uses a sync engine internally) can connect via psycopg2.
@@ -133,9 +139,10 @@ async def engine(db_url: str, settings_obj):  # noqa: ARG001 — settings_obj fo
     # Point Alembic at the correct migrations directory.
     alembic_cfg.set_main_option("script_location", "src/built/infrastructure/db/migrations")
 
-    # ``command.upgrade`` is synchronous and will import env.py which calls
-    # ``settings.database_url`` — we have already patched os.environ above.
-    command.upgrade(alembic_cfg, "head")
+    # Offload to a thread — asyncio.run() inside env.py needs a thread with no
+    # running event loop.
+    loop = __import__("asyncio").get_event_loop()
+    await loop.run_in_executor(None, command.upgrade, alembic_cfg, "head")
 
     eng = create_async_engine(db_url, pool_pre_ping=True)
     yield eng
@@ -174,7 +181,7 @@ async def db_session(session_factory: async_sessionmaker) -> AsyncSession:
 # ---------------------------------------------------------------------------
 
 
-@pytest_asyncio.fixture(scope="session")
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def http_client() -> httpx.AsyncClient:
     """Long-lived httpx client for the full test session."""
     async with httpx.AsyncClient(timeout=30.0) as client:

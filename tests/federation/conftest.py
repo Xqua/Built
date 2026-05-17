@@ -192,16 +192,9 @@ def _create_instance_app(
     """
     from built.interface.api.app import create_app
     from built.interface.dependencies.actors import get_http_client, get_settings
-    from built.interface.dependencies.db import (
-        get_actor_repository,
-        get_db,
-        get_inbox_repository,
-        get_model_repository,
-        get_moderation_repository,
-    )
+    from built.interface.dependencies.db import get_db
     from built.interface.dependencies.federation import (
         get_delivery_queue,
-        get_inbox_handler_service,
         get_inbox_processor,
     )
 
@@ -230,25 +223,16 @@ def _create_instance_app(
         return instance_settings  # type: ignore[return-value]
 
     # ---- repositories (use the real implementations against SQLite) ----
+    # We do NOT override get_actor_repository, get_model_repository, etc.
+    # The real implementations take DatabaseDep (which resolves to _fake_get_db),
+    # so they automatically use the same per-request session as the route's db.
+    # This is essential for transactional correctness: all writes within a request
+    # must share a session so the route-level commit persists everything.
 
     from built.infrastructure.db.repositories.actors import ActorRepository
     from built.infrastructure.db.repositories.inbox import InboxRepository
     from built.infrastructure.db.repositories.models import ModelRepository
     from built.infrastructure.db.repositories.moderation import ModerationRepository
-
-    async def _fake_get_actor_repo(db: AsyncSession) -> AsyncGenerator[ActorRepository, None]:
-        yield ActorRepository(db)
-
-    async def _fake_get_model_repo(db: AsyncSession) -> AsyncGenerator[ModelRepository, None]:
-        yield ModelRepository(db)
-
-    async def _fake_get_inbox_repo(db: AsyncSession) -> AsyncGenerator[InboxRepository, None]:
-        yield InboxRepository(db)
-
-    async def _fake_get_moderation_repo(
-        db: AsyncSession,
-    ) -> AsyncGenerator[ModerationRepository, None]:
-        yield ModerationRepository(db)
 
     # ---- delivery queue (stub — tests deliver manually) ----
 
@@ -256,62 +240,70 @@ def _create_instance_app(
         return request.app.state.delivery_queue
 
     # ---- inbox handler (real InboxProcessor so HTTP Sig path is exercised) ----
+    # Override only get_inbox_processor so the InboxProcessor gets the per-instance
+    # http_client from app.state.  get_inbox_handler_service is NOT overridden —
+    # the real implementation uses InboxProcessorDep (Annotated with Depends) so
+    # FastAPI correctly resolves the overridden get_inbox_processor automatically.
+    #
+    # Important: this module has ``from __future__ import annotations`` which causes
+    # all annotations to be stored as strings (lazy evaluation).  FastAPI resolves
+    # annotations via typing.get_type_hints(), which needs the enclosing globals to
+    # look up names — but local imports inside a function are NOT in the module
+    # globals, so the Annotated[..., Depends(...)] types would be unresolvable
+    # strings and FastAPI would treat the parameters as query params.
+    #
+    # Fix: explicitly set __annotations__ on the override function with the actual
+    # Annotated objects (not strings) after defining the function.
 
     from built.infrastructure.federation.inbox import InboxProcessor
-    from built.application.federation.receive import InboxHandlerService
+    from built.interface.dependencies.actors import HttpClientDep
+    from built.interface.dependencies.db import (
+        ActorRepoDep,
+        InboxRepoDep,
+        ModelRepoDep,
+        ModerationRepoDep,
+    )
 
     def _fake_get_inbox_processor(
-        actor_repo: ActorRepository,
-        model_repo: ModelRepository,
-        inbox_repo: InboxRepository,
-        http_client_dep: Any,
-        moderation_repo: ModerationRepository,
+        actor_repo,  # type: ignore[no-untyped-def]
+        model_repo,
+        inbox_repo,
+        http_client,
+        moderation_repo,
     ) -> InboxProcessor:
         return InboxProcessor(
             actor_repo=actor_repo,
             model_repo=model_repo,
             inbox_repo=inbox_repo,
-            http_client=http_client_dep,
+            http_client=http_client,
             key_cache={},
             moderation_repo=moderation_repo,
         )
 
-    def _fake_get_inbox_handler(processor: InboxProcessor) -> InboxHandlerService:
-        return InboxHandlerService(processor=processor)  # type: ignore[arg-type]
+    # Override __annotations__ with actual Annotated objects so FastAPI's
+    # get_type_hints() returns the correct Depends-wrapped types.  This bypasses
+    # the from __future__ import annotations string-ification for this specific
+    # override function.
+    _fake_get_inbox_processor.__annotations__ = {
+        "actor_repo": ActorRepoDep,
+        "model_repo": ModelRepoDep,
+        "inbox_repo": InboxRepoDep,
+        "http_client": HttpClientDep,
+        "moderation_repo": ModerationRepoDep,
+        "return": InboxProcessor,
+    }
 
     # Wire all overrides.
-    from fastapi import Depends
-    from sqlalchemy.ext.asyncio import AsyncSession as _AS
-
-    # The real dependency functions take DatabaseDep; we need to override at the
-    # generator level.  Re-implement as simple overrides that call the session factory.
-    DatabaseDepAnnotation = _AS
-
-    async def _get_actor_repo_override() -> AsyncGenerator[ActorRepository, None]:
-        async with session_factory() as session:
-            yield ActorRepository(session)
-
-    async def _get_model_repo_override() -> AsyncGenerator[ModelRepository, None]:
-        async with session_factory() as session:
-            yield ModelRepository(session)
-
-    async def _get_inbox_repo_override() -> AsyncGenerator[InboxRepository, None]:
-        async with session_factory() as session:
-            yield InboxRepository(session)
-
-    async def _get_moderation_repo_override() -> AsyncGenerator[ModerationRepository, None]:
-        async with session_factory() as session:
-            yield ModerationRepository(session)
-
+    # Note: get_actor_repository, get_model_repository, get_inbox_repository, and
+    # get_moderation_repository are NOT overridden here.  Their real implementations
+    # each take DatabaseDep, which resolves through the overridden get_db (_fake_get_db).
+    # FastAPI's DI system reuses the same yielded session within a request, so all
+    # repos and the route's own db share one session — required for the route's
+    # commit() to persist all writes.
     app.dependency_overrides[get_db] = _fake_get_db
     app.dependency_overrides[get_settings] = _fake_get_settings
-    app.dependency_overrides[get_actor_repository] = _get_actor_repo_override
-    app.dependency_overrides[get_model_repository] = _get_model_repo_override
-    app.dependency_overrides[get_inbox_repository] = _get_inbox_repo_override
-    app.dependency_overrides[get_moderation_repository] = _get_moderation_repo_override
     app.dependency_overrides[get_delivery_queue] = _fake_get_delivery_queue
     app.dependency_overrides[get_inbox_processor] = _fake_get_inbox_processor
-    app.dependency_overrides[get_inbox_handler_service] = _fake_get_inbox_handler
 
     # app.state — populated now; http_client will be overwritten after both apps exist.
     app.state.http_client = http_client

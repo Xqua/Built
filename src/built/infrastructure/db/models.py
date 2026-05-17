@@ -49,7 +49,7 @@ class ActorORM(Base):
 class FollowORM(Base):
     __tablename__ = "follows"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     follower_id: Mapped[str] = mapped_column(String, ForeignKey("actors.id", ondelete="CASCADE"))
     following_id: Mapped[str] = mapped_column(String, ForeignKey("actors.id", ondelete="CASCADE"))
     activity_id: Mapped[str] = mapped_column(String(500), nullable=False)  # AP Follow activity URI
@@ -134,7 +134,7 @@ class PinORM(Base):
 
     __tablename__ = "pins"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     actor_id: Mapped[str] = mapped_column(String, ForeignKey("actors.id", ondelete="CASCADE"))
     model_version_id: Mapped[str] = mapped_column(
         String, ForeignKey("model_versions.id", ondelete="CASCADE")
@@ -150,7 +150,7 @@ class MirrorORM(Base):
 
     __tablename__ = "mirrors"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     model_version_id: Mapped[str] = mapped_column(
         String, ForeignKey("model_versions.id", ondelete="CASCADE")
     )
@@ -182,7 +182,7 @@ class InboxItemORM(Base):
 class TagORM(Base):
     __tablename__ = "tags"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     model_id: Mapped[str] = mapped_column(String, ForeignKey("models.id", ondelete="CASCADE"))
     name: Mapped[str] = mapped_column(String(50), nullable=False)
 
@@ -195,7 +195,7 @@ class TagORM(Base):
 class DeliveryQueueORM(Base):
     __tablename__ = "delivery_queue"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     activity_json: Mapped[str] = mapped_column(Text, nullable=False)  # full AP JSON
     target_inbox: Mapped[str] = mapped_column(String(500), nullable=False)  # remote inbox URL
     actor_id: Mapped[str] = mapped_column(String, nullable=False)  # sending actor
@@ -225,7 +225,7 @@ class BlockORM(Base):
 
     __tablename__ = "blocks"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     blocker_id: Mapped[str] = mapped_column(String, ForeignKey("actors.id", ondelete="CASCADE"))
     blocked_id: Mapped[str] = mapped_column(String, nullable=False)  # can be remote (no FK)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -238,7 +238,7 @@ class DefederationORM(Base):
 
     __tablename__ = "defederations"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     domain: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

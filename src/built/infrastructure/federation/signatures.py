@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 
-from built.infrastructure.federation.digest import compute_digest
+from built.infrastructure.federation.digest import compute_digest, verify_digest
 
 
 def generate_rsa_keypair() -> tuple[str, str]:
@@ -158,6 +158,16 @@ async def verify_request(
             padding.PKCS1v15(),
             hashes.SHA256(),
         )
+
+        # If a Digest header was signed, verify it matches the actual body.
+        # This catches body tampering even when the signature itself is valid
+        # (the attacker replaced the body but kept the original Digest header).
+        if "digest" in headers_to_verify:
+            digest_header = lowered.get("digest", "")
+            body_bytes = body or b""
+            if not verify_digest(body_bytes, digest_header):
+                return False
+
         return True
 
     except (InvalidSignature, ValueError, KeyError, Exception):
