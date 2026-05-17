@@ -7,7 +7,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from built.application.actors.signup import ActorSignupService, _pwd_context
+from built.application.actors.signup import ActorSignupService, _ph as _pwd_context
 from built.infrastructure.db.models import ActorORM
 from built.infrastructure.federation.signatures import generate_rsa_keypair
 
@@ -118,7 +118,7 @@ async def test_password_is_hashed_and_differs_from_input() -> None:
     assert stored_hash is not None
     assert stored_hash != plaintext
     # Verify the hash actually verifies against the original password.
-    assert _pwd_context.verify(plaintext, stored_hash)
+    assert _pwd_context.verify(stored_hash, plaintext)
 
 
 @pytest.mark.asyncio

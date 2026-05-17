@@ -1,26 +1,37 @@
-from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from loguru import logger
 
 from built.infrastructure.federation.activities import build_create_activity
+from built.interface.dependencies.auth import CurrentActorDep
 from built.interface.dependencies.config import settings
 from built.interface.dependencies.db import ActorRepoDep, DatabaseDep, ModelRepoDep
 from built.interface.dependencies.federation import FederationSendDep
-from built.interface.dependencies.models import ModelPublishServiceDep, RemixServiceDep
+from built.interface.dependencies.models import (
+    ModelInteractionServiceDep,
+    ModelPublishServiceDep,
+    RemixServiceDep,
+)
 from built.interface.schemas.activities import BuiltActivity
 from built.interface.schemas.base import AP_CONTEXT, OrderedCollection
 from built.interface.schemas.models import (
-    MainFile,
     ModelCreateRequest,
-    ModelVersionAP,
     ModelVersionCreateRequest,
     ModelVersionREST,
 )
 
 router = APIRouter(prefix="/users", tags=["models"])
+
+
+def _base_url() -> str:
+    return settings.base_url
+
+
+def _select_media_type(accept_mode: str) -> str:
+    return "application/activity+json" if accept_mode == "ap" else "application/json"
+
 
 _RESPONSES_406: dict[int | str, dict[str, Any]] = {
     406: {
@@ -43,97 +54,6 @@ _RESPONSES_401_406: dict[int | str, dict[str, Any]] = {
         "content": {"application/problem+json": {}},
     },
 }
-
-
-def _base_url() -> str:
-    return settings.base_url
-
-
-def _mock_model_ap(username: str, model_slug: str, version: int = 1) -> dict:  # type: ignore[type-arg]
-    base = _base_url()
-    model_url = f"{base}/users/{username}/{model_slug}"
-    actor_url = f"{base}/users/{username}"
-    return ModelVersionAP(
-        **{
-            "@context": AP_CONTEXT,
-            "id": f"{model_url}/v/{version}",
-            "url": model_url,
-            "name": "Parametric Bracket",
-            "attributedTo": actor_url,
-            "published": datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC),
-            "to": ["https://www.w3.org/ns/activitystreams#Public"],
-            "cc": [f"{actor_url}/followers"],
-            "content": (
-                "<p><strong>Parametric Bracket</strong> · FCStd · CC-BY-4.0</p>"
-                "<p>Fully parametric shelf bracket. Adjust width, depth, and wall "
-                "thickness in the FreeCAD spreadsheet.</p>"
-            ),
-            "summary": "Fully parametric shelf bracket for FreeCAD.",
-            "license": "CC-BY-4.0",
-            "format": "FCStd",
-            "version": version,
-            "mainFile": MainFile(
-                href="ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi",
-                mediaType="application/octet-stream",
-                fileSize=204800,
-                contentHash="sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-            ).model_dump(by_alias=True),
-            "thumbnail": None,
-            "mirrors": [],
-            "parameters": None,
-            "tag": [
-                {
-                    "type": "Hashtag",
-                    "name": "#FreeCAD",
-                    "href": f"{base}/tags/freecad",
-                },
-                {
-                    "type": "Hashtag",
-                    "name": "#OpenHardware",
-                    "href": f"{base}/tags/openhardware",
-                },
-            ],
-            "attachment": [
-                {
-                    "type": "Image",
-                    "href": (
-                        f"{base}/ipfs/bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi"
-                    ),
-                    "mediaType": "image/png",
-                    "width": 800,
-                    "height": 600,
-                }
-            ],
-            "derivedFrom": None,
-        }
-    ).model_dump(by_alias=True, mode="json")
-
-
-def _mock_model_rest(username: str, model_slug: str, version: int = 1) -> dict:  # type: ignore[type-arg]
-    base = _base_url()
-    model_url = f"{base}/users/{username}/{model_slug}"
-    return ModelVersionREST(
-        id=f"{model_url}/v/{version}",
-        url=model_url,
-        name="Parametric Bracket",
-        author=username,
-        version=version,
-        format="FCStd",
-        license="CC-BY-4.0",
-        file_url=f"{base}/ipfs/bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi",
-        file_size=204800,
-        content_hash="sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        thumbnail_url=None,
-        build_count=0,
-        pin_count=0,
-        remix_count=0,
-        published_at=datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC),
-        derived_from=None,
-    ).model_dump(by_alias=True, mode="json")
-
-
-def _select_media_type(accept_mode: str) -> str:
-    return "application/activity+json" if accept_mode == "ap" else "application/json"
 
 
 @router.get(
@@ -163,12 +83,40 @@ def _select_media_type(accept_mode: str) -> str:
         **_RESPONSES_406,
     },
 )
-async def get_model(username: str, model_slug: str, request: Request) -> JSONResponse:
+async def get_model(
+    username: str,
+    model_slug: str,
+    request: Request,
+    actor_repo: ActorRepoDep,
+    model_repo: ModelRepoDep,
+    publish_svc: ModelPublishServiceDep,
+) -> JSONResponse:
+    base = _base_url()
+    actor_id = f"{base}/users/{username}"
+    actor = await actor_repo.get_by_id(actor_id)
+    if actor is None:
+        raise HTTPException(status_code=404, detail=f"Actor '{username}' not found")
+
+    model = await model_repo.get_by_author_slug(actor_id, model_slug)
+    if model is None:
+        raise HTTPException(status_code=404, detail=f"Model '{model_slug}' not found")
+
+    version = await model_repo.get_latest_version(model.id)
+    if version is None:
+        raise HTTPException(status_code=404, detail="Model has no published versions")
+
+    tags = await model_repo.get_tags(model.id)
     accept_mode: str = request.state.accept_mode
     if accept_mode == "ap":
-        content = _mock_model_ap(username, model_slug)
+        result = await publish_svc.build_model_version_ap(model, version, tags)
+        content = result.model_dump(by_alias=True, mode="json")
     else:
-        content = _mock_model_rest(username, model_slug)
+        build_count = await model_repo.get_build_count(version.id)
+        pin_count = await model_repo.get_pin_count(version.id)
+        result_rest = await publish_svc.build_model_version_rest(
+            model, version, build_count, pin_count
+        )
+        content = result_rest.model_dump(by_alias=True, mode="json")
     return JSONResponse(content=content, media_type=_select_media_type(accept_mode))
 
 
@@ -199,13 +147,40 @@ async def get_model(username: str, model_slug: str, request: Request) -> JSONRes
     },
 )
 async def get_model_version(
-    username: str, model_slug: str, version: int, request: Request
+    username: str,
+    model_slug: str,
+    version: int,
+    request: Request,
+    actor_repo: ActorRepoDep,
+    model_repo: ModelRepoDep,
+    publish_svc: ModelPublishServiceDep,
 ) -> JSONResponse:
+    base = _base_url()
+    actor_id = f"{base}/users/{username}"
+    actor = await actor_repo.get_by_id(actor_id)
+    if actor is None:
+        raise HTTPException(status_code=404, detail=f"Actor '{username}' not found")
+
+    model = await model_repo.get_by_author_slug(actor_id, model_slug)
+    if model is None:
+        raise HTTPException(status_code=404, detail=f"Model '{model_slug}' not found")
+
+    version_orm = await model_repo.get_version(model.id, version)
+    if version_orm is None:
+        raise HTTPException(status_code=404, detail=f"Version {version} not found")
+
+    tags = await model_repo.get_tags(model.id)
     accept_mode: str = request.state.accept_mode
     if accept_mode == "ap":
-        content = _mock_model_ap(username, model_slug, version=version)
+        result = await publish_svc.build_model_version_ap(model, version_orm, tags)
+        content = result.model_dump(by_alias=True, mode="json")
     else:
-        content = _mock_model_rest(username, model_slug, version=version)
+        build_count = await model_repo.get_build_count(version_orm.id)
+        pin_count = await model_repo.get_pin_count(version_orm.id)
+        result_rest = await publish_svc.build_model_version_rest(
+            model, version_orm, build_count, pin_count
+        )
+        content = result_rest.model_dump(by_alias=True, mode="json")
     return JSONResponse(content=content, media_type=_select_media_type(accept_mode))
 
 
@@ -234,12 +209,33 @@ async def get_model_version(
         **_RESPONSES_406,
     },
 )
-async def get_model_versions(username: str, model_slug: str, request: Request) -> JSONResponse:
+async def get_model_versions(
+    username: str,
+    model_slug: str,
+    request: Request,
+    actor_repo: ActorRepoDep,
+    model_repo: ModelRepoDep,
+) -> JSONResponse:
     base = _base_url()
+    actor_id = f"{base}/users/{username}"
+    actor = await actor_repo.get_by_id(actor_id)
+    if actor is None:
+        raise HTTPException(status_code=404, detail=f"Actor '{username}' not found")
+
+    model = await model_repo.get_by_author_slug(actor_id, model_slug)
+    if model is None:
+        raise HTTPException(status_code=404, detail=f"Model '{model_slug}' not found")
+
+    versions = await model_repo.list_versions(model.id)
     url = f"{base}/users/{username}/{model_slug}/versions"
-    # Stub returns 1 item to exercise the non-empty path in contract tests.
+    items = [f"{base}/users/{username}/{model_slug}/v/{v.version_number}" for v in versions]
     content = OrderedCollection(
-        **{"@context": AP_CONTEXT, "id": url, "totalItems": 1, "first": f"{url}?cursor=stub"}
+        **{
+            "@context": AP_CONTEXT,
+            "id": url,
+            "totalItems": len(items),
+            "orderedItems": items,
+        }
     ).model_dump(by_alias=True)
     accept_mode: str = request.state.accept_mode
     return JSONResponse(content=content, media_type=_select_media_type(accept_mode))
@@ -266,32 +262,61 @@ async def get_model_versions(username: str, model_slug: str, request: Request) -
         **_RESPONSES_401_406,
     },
 )
-async def create_model(
-    username: str, body: ModelCreateRequest, request: Request
+async def create_model(  # noqa: PLR0913
+    username: str,
+    publish_svc: ModelPublishServiceDep,
+    actor_repo: ActorRepoDep,
+    db: DatabaseDep,
+    current_actor_id: CurrentActorDep,
+    name: Annotated[str, Form(description="Model name")],
+    description: Annotated[str, Form(description="Model description")] = "",
+    license: Annotated[str, Form(description="SPDX license identifier")] = "CC-BY-SA-4.0",
+    format: Annotated[str, Form(description="File format")] = "FCStd",
+    tags: Annotated[str, Form(description="Comma-separated tags")] = "",
+    file: Annotated[UploadFile | None, File(description="Model file")] = None,
 ) -> ModelVersionREST:
-    import re
+    from built.interface.schemas.models import ModelCreateRequest
 
     base = _base_url()
-    slug = re.sub(r"[^a-z0-9]+", "-", body.name.lower()).strip("-") or "new-model"
-    model_url = f"{base}/users/{username}/{slug}"
-    return ModelVersionREST(
-        id=f"{model_url}/v/1",
-        url=model_url,
-        name=body.name,
-        author=username,
-        version=1,
-        format=body.format,
-        license=body.license,
-        file_url="",
-        file_size=0,
-        content_hash="sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        thumbnail_url=None,
-        build_count=0,
-        pin_count=0,
-        remix_count=0,
-        published_at=datetime(2026, 5, 17, 0, 0, 0, tzinfo=UTC),
-        derived_from=None,
+    actor_id = f"{base}/users/{username}"
+
+    if current_actor_id != actor_id:
+        raise HTTPException(status_code=403, detail="Cannot publish to another actor's namespace")
+
+    actor = await actor_repo.get_by_id(actor_id)
+    if actor is None:
+        raise HTTPException(status_code=404, detail=f"Actor '{username}' not found")
+
+    tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else []
+    body = ModelCreateRequest(
+        name=name, description=description, license=license, format=format, tags=tag_list
     )
+
+    file_content = b""
+    media_type = "application/octet-stream"
+    filename = "model.bin"
+    if file is not None:
+        file_content = await file.read()
+        media_type = file.content_type or media_type
+        filename = file.filename or filename
+
+    try:
+        model, version = await publish_svc.create_model(
+            author_id=actor_id,
+            request=body,
+            file_content=file_content,
+            media_type=media_type,
+            filename=filename,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        if "already taken" in msg:
+            raise HTTPException(status_code=409, detail=msg) from exc
+        raise HTTPException(status_code=422, detail=msg) from exc
+
+    await db.commit()
+
+    return await publish_svc.build_model_version_rest(model, version, 0, 0)
 
 
 @router.post(
@@ -320,30 +345,50 @@ async def create_model_version(
     username: str,
     model_slug: str,
     body: ModelVersionCreateRequest,
-    request: Request,
+    publish_svc: ModelPublishServiceDep,
+    actor_repo: ActorRepoDep,
+    model_repo: ModelRepoDep,
+    db: DatabaseDep,
+    current_actor_id: CurrentActorDep,
     file: Annotated[UploadFile | None, File(description="Model file to upload")] = None,
 ) -> ModelVersionREST:
     base = _base_url()
-    model_url = f"{base}/users/{username}/{model_slug}"
-    # Stub: always returns version 2 as the new version.
-    return ModelVersionREST(
-        id=f"{model_url}/v/2",
-        url=model_url,
-        name="Parametric Bracket",
-        author=username,
-        version=2,
-        format="FCStd",
-        license="CC-BY-4.0",
-        file_url=f"{base}/ipfs/bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi",
-        file_size=204800,
-        content_hash="sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        thumbnail_url=None,
-        build_count=0,
-        pin_count=0,
-        remix_count=0,
-        published_at=datetime(2026, 5, 17, 0, 0, 0, tzinfo=UTC),
-        derived_from=None,
-    )
+    actor_id = f"{base}/users/{username}"
+
+    if current_actor_id != actor_id:
+        raise HTTPException(status_code=403, detail="Cannot publish to another actor's namespace")
+
+    actor = await actor_repo.get_by_id(actor_id)
+    if actor is None:
+        raise HTTPException(status_code=404, detail=f"Actor '{username}' not found")
+
+    model = await model_repo.get_by_author_slug(actor_id, model_slug)
+    if model is None:
+        raise HTTPException(status_code=404, detail=f"Model '{model_slug}' not found")
+
+    file_content: bytes = b""
+    media_type_str = "application/octet-stream"
+    filename = "model.bin"
+    if file is not None:
+        file_content = await file.read()
+        media_type_str = file.content_type or "application/octet-stream"
+        filename = file.filename or "model.bin"
+
+    try:
+        version = await publish_svc.publish_version(
+            model_id=model.id,
+            author_id=actor_id,
+            file_content=file_content,
+            media_type=media_type_str,
+            filename=filename,
+            changelog=body.changelog,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    await db.commit()
+
+    return await publish_svc.build_model_version_rest(model, version, 0, 0)
 
 
 @router.post(
@@ -368,8 +413,51 @@ async def create_model_version(
     },
 )
 async def post_built(
-    username: str, model_slug: str, body: BuiltActivity, request: Request
+    username: str,
+    model_slug: str,
+    body: BuiltActivity,
+    interaction_svc: ModelInteractionServiceDep,
+    actor_repo: ActorRepoDep,
+    model_repo: ModelRepoDep,
+    db: DatabaseDep,
+    current_actor_id: CurrentActorDep,
 ) -> JSONResponse:
+    base = _base_url()
+    actor_id = f"{base}/users/{username}"
+
+    actor = await actor_repo.get_by_id(actor_id)
+    if actor is None:
+        raise HTTPException(status_code=404, detail=f"Actor '{username}' not found")
+
+    model = await model_repo.get_by_author_slug(actor_id, model_slug)
+    if model is None:
+        raise HTTPException(status_code=404, detail=f"Model '{model_slug}' not found")
+
+    version = await model_repo.get_latest_version(model.id)
+    if version is None:
+        raise HTTPException(status_code=404, detail="Model has no published versions")
+
+    photo_cid: str | None = None
+    if body.photo is not None:
+        # Store the IPFS CID extracted from the photo href if it's an ipfs:// URI.
+        href = body.photo.href
+        if href.startswith("ipfs://"):
+            photo_cid = href.removeprefix("ipfs://")
+
+    try:
+        await interaction_svc.record_build(
+            builder_id=current_actor_id,
+            model_version_id=version.id,
+            photo_cid=photo_cid,
+            material=body.material,
+            machine=body.machine,
+            notes=body.notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    await db.commit()
+
     return JSONResponse(
         content={"status": "accepted"},
         status_code=202,

@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Protocol
 
-from passlib.context import CryptContext
+from argon2 import PasswordHasher
 
 from built.domain.actors.entities import Actor, ActorId, create_local_actor
 from built.domain.actors.ports import ActorRepositoryPort, _ActorLike
@@ -13,7 +13,7 @@ from built.domain.actors.ports import ActorRepositoryPort, _ActorLike
 # Regex from 04-api-design.md §6 — username format for local actors.
 _USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*[a-z0-9]$")
 
-_pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+_ph = PasswordHasher()
 
 
 class _SettingsProtocol(Protocol):
@@ -70,7 +70,7 @@ class ActorSignupService:
         if existing is not None:
             raise ValueError(f"username '{username}' is already taken")
 
-        password_hash = _pwd_context.hash(password)
+        password_hash = _ph.hash(password)
         private_key_pem, public_key_pem = self._keypair_generator()
 
         domain = self._settings.instance_domain

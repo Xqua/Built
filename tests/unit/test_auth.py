@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from built.application.actors.auth import AuthService, _pwd_context
+from built.application.actors.auth import AuthService, _ph as _pwd_context
 from built.infrastructure.db.models import ActorORM
 
 

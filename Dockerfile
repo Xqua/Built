@@ -27,8 +27,9 @@ WORKDIR /app
 # Copy installed packages from builder
 COPY --from=builder /install /usr/local
 
-# Copy application source
+# Copy application source and Alembic config
 COPY --chown=built:built src/ src/
+COPY --chown=built:built alembic.ini .
 
 USER built
 

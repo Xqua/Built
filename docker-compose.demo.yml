@@ -1,0 +1,132 @@
+services:
+  # ── Instance A ──────────────────────────────────────────────────────────────
+  postgres-a:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: built
+      POSTGRES_PASSWORD: built
+      POSTGRES_DB: built
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "built"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - pgdata_a:/var/lib/postgresql/data
+    networks: [demo]
+
+  kubo-a:
+    image: ipfs/kubo:latest
+    environment:
+      IPFS_PROFILE: test
+    healthcheck:
+      test: ["CMD", "ipfs", "id"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - kubo_a:/data/ipfs
+    networks: [demo]
+
+  api-a:
+    image: built:latest
+    environment:
+      INSTANCE_DOMAIN: a.built.local:8001
+      DATABASE_URL: postgresql+asyncpg://built:built@postgres-a/built
+      REDIS_URL: redis://redis-a
+      KUBO_API_URL: http://kubo-a:5001
+      KUBO_GATEWAY_URL: http://kubo-a:8080
+      SECRET_KEY: demo-secret-key-a-minimum-32-chars
+      DEBUG: "true"
+    ports:
+      - "8001:8000"
+    depends_on:
+      postgres-a:
+        condition: service_healthy
+      kubo-a:
+        condition: service_healthy
+      redis-a:
+        condition: service_healthy
+    entrypoint: ["sh", "-c"]
+    command: ["alembic upgrade head && uvicorn built.main:app --host 0.0.0.0 --port 8000"]
+    networks: [demo]
+
+  redis-a:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks: [demo]
+
+  # ── Instance B ──────────────────────────────────────────────────────────────
+  postgres-b:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: built
+      POSTGRES_PASSWORD: built
+      POSTGRES_DB: built
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "built"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - pgdata_b:/var/lib/postgresql/data
+    networks: [demo]
+
+  kubo-b:
+    image: ipfs/kubo:latest
+    environment:
+      IPFS_PROFILE: test
+    healthcheck:
+      test: ["CMD", "ipfs", "id"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - kubo_b:/data/ipfs
+    networks: [demo]
+
+  api-b:
+    image: built:latest
+    environment:
+      INSTANCE_DOMAIN: b.built.local:8002
+      DATABASE_URL: postgresql+asyncpg://built:built@postgres-b/built
+      REDIS_URL: redis://redis-b
+      KUBO_API_URL: http://kubo-b:5001
+      KUBO_GATEWAY_URL: http://kubo-b:8080
+      SECRET_KEY: demo-secret-key-b-minimum-32-chars
+      DEBUG: "true"
+    ports:
+      - "8002:8000"
+    depends_on:
+      postgres-b:
+        condition: service_healthy
+      kubo-b:
+        condition: service_healthy
+      redis-b:
+        condition: service_healthy
+    entrypoint: ["sh", "-c"]
+    command: ["alembic upgrade head && uvicorn built.main:app --host 0.0.0.0 --port 8000"]
+    networks: [demo]
+
+  redis-b:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks: [demo]
+
+volumes:
+  pgdata_a:
+  pgdata_b:
+  kubo_a:
+  kubo_b:
+
+networks:
+  demo:
+    driver: bridge

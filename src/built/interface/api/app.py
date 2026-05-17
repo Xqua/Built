@@ -76,25 +76,42 @@ async def _check_redis() -> str:
 
 @asynccontextmanager
 async def async_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    import asyncio
+
+    import httpx
+
+    from built.infrastructure.db.base import create_engine_from_settings
+    from built.infrastructure.federation.delivery import DeliveryQueue
+    from built.infrastructure.ipfs.client import KuboClient
+
     logger.info("Built starting up", instance_domain=settings.instance_domain)
 
-    # Initialise the DB engine from settings so the session factory is available.
-    from built.infrastructure.config import settings as infra_settings
-    from built.infrastructure.db.base import create_engine_from_settings
+    # Initialise DB engine.
+    from built.infrastructure.config import settings as _s
 
-    create_engine_from_settings(infra_settings)
+    create_engine_from_settings(_s)
 
-    # Startup health checks — log errors but don't crash; /health/detailed reports state.
+    # Shared HTTP client for outbound federation and IPFS health checks.
+    http_client = httpx.AsyncClient(timeout=30.0)
+    app.state.http_client = http_client
+
+    # kubo IPFS client.
+    kubo_client = KuboClient(settings.kubo_api_url, settings.kubo_gateway_url, http_client)
+    app.state.kubo_client = kubo_client
+
+    # Delivery queue (federation send).
+    delivery_queue = DeliveryQueue(http_client)
+    app.state.delivery_queue = delivery_queue
+    delivery_task = asyncio.create_task(delivery_queue.run())
+
+    # Startup health checks — log errors but don't crash.
     db_status = await _check_db()
     kubo_status = await _check_kubo()
     redis_status = await _check_redis()
 
-    if db_status != "ok":
-        logger.error("Database unreachable at startup")
-    if kubo_status != "ok":
-        logger.error("Kubo unreachable at startup")
-    if redis_status != "ok":
-        logger.error("Redis unreachable at startup")
+    for svc, status in [("db", db_status), ("kubo", kubo_status), ("redis", redis_status)]:
+        if status != "ok":
+            logger.error(f"{svc} unreachable at startup")
 
     logger.info(
         "Startup health checks complete",
@@ -105,7 +122,10 @@ async def async_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     yield
 
-    # Shutdown: cancel background tasks and close clients here in later rounds.
+    # Shutdown: cancel delivery task and close HTTP client.
+    delivery_task.cancel()
+    await asyncio.gather(delivery_task, return_exceptions=True)
+    await http_client.aclose()
     logger.info("Built shutting down")
 
 

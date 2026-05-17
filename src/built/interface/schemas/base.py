@@ -55,6 +55,7 @@ class OrderedCollection(BaseModel):
     id: str = Field(...)
     totalItems: int = Field(...)
     first: str | None = Field(default=None)
+    orderedItems: list[Any] = Field(default_factory=list)
 
 
 class OrderedCollectionPage(OrderedCollection):

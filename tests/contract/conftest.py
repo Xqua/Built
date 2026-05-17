@@ -73,14 +73,124 @@ def _make_fake_actor_repo():  # type: ignore[no-untyped-def]
     """Actor repository that returns Leo for local lookups, empty for everything else."""
     leo = _make_leo_orm_actor()
     repo = AsyncMock()
+    leo_actor_id = "http://built.test/users/leo"
 
     async def _get_local(username: str):  # type: ignore[no-untyped-def]
         return leo if username == "leo" else None
 
+    async def _get_by_id(actor_id: str):  # type: ignore[no-untyped-def]
+        return leo if actor_id == leo_actor_id else None
+
     repo.get_local_by_username.side_effect = _get_local
-    repo.get_by_id.return_value = None
+    repo.get_by_id.side_effect = _get_by_id
     repo.get_followers.return_value = []
     repo.get_following.return_value = []
+    return repo
+
+
+def _make_fake_model_orm():  # type: ignore[no-untyped-def]
+    """Return a plausible ModelORM for leo/parametric-bracket."""
+    from built.infrastructure.db.models import ModelORM
+
+    actor_id = "http://built.test/users/leo"
+    model_id = f"{actor_id}/parametric-bracket"
+    now = datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
+    return ModelORM(
+        id=model_id,
+        slug="parametric-bracket",
+        author_id=actor_id,
+        title="Parametric Bracket",
+        description="A fully parametric shelf bracket.",
+        format="FCStd",
+        license="CC-BY-4.0",
+        created_at=now,
+        deleted_at=None,
+    )
+
+
+def _make_fake_model_version_orm(version_number: int = 1):  # type: ignore[no-untyped-def]
+    """Return a plausible ModelVersionORM for leo/parametric-bracket."""
+    from built.infrastructure.db.models import ModelVersionORM
+
+    actor_id = "http://built.test/users/leo"
+    model_id = f"{actor_id}/parametric-bracket"
+    version_id = f"{model_id}/v/{version_number}"
+    now = datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
+    return ModelVersionORM(
+        id=version_id,
+        model_id=model_id,
+        version_number=version_number,
+        ipfs_cid="bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi",
+        content_hash="sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        file_size=204800,
+        media_type="application/octet-stream",
+        thumbnail_cid="bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi",
+        derived_from_url=None,
+        changelog=None,
+        published_at=now,
+    )
+
+
+def _make_fake_model_repo():  # type: ignore[no-untyped-def]
+    """Model repository returning plausible data for leo/parametric-bracket."""
+    actor_id = "http://built.test/users/leo"
+    model_orm = _make_fake_model_orm()
+    repo = AsyncMock()
+
+    async def _get_by_author_slug(author_id: str, slug: str):  # type: ignore[no-untyped-def]
+        if author_id == actor_id and slug == "parametric-bracket":
+            return model_orm
+        return None
+
+    async def _get_latest_version(model_id: str):  # type: ignore[no-untyped-def]
+        if model_id == model_orm.id:
+            return _make_fake_model_version_orm(3)
+        return None
+
+    async def _get_version(model_id: str, version_number: int):  # type: ignore[no-untyped-def]
+        if model_id == model_orm.id:
+            return _make_fake_model_version_orm(version_number)
+        return None
+
+    async def _list_versions(model_id: str):  # type: ignore[no-untyped-def]
+        if model_id == model_orm.id:
+            return [_make_fake_model_version_orm(v) for v in range(3, 0, -1)]
+        return []
+
+    async def _create(model):  # type: ignore[no-untyped-def]
+        return model
+
+    async def _create_version(version):  # type: ignore[no-untyped-def]
+        # Simulate the DB server_default for published_at.
+        if version.published_at is None:
+            version.published_at = datetime(2026, 5, 17, 0, 0, 0, tzinfo=UTC)
+        return version
+
+    async def _search(  # type: ignore[no-untyped-def]
+        query: str,
+        format: str | None,
+        license: str | None,
+        limit: int,
+        cursor: str | None,
+    ) -> tuple[list[object], int]:
+        return [], 0
+
+    async def _add_build(build):  # type: ignore[no-untyped-def]
+        return build
+
+    repo.get_by_author_slug.side_effect = _get_by_author_slug
+    repo.search.side_effect = _search
+    repo.get_latest_version.side_effect = _get_latest_version
+    repo.get_version.side_effect = _get_version
+    repo.list_versions.side_effect = _list_versions
+    repo.get_tags.return_value = ["freecad", "openhardware"]
+    repo.get_build_count.return_value = 0
+    repo.get_pin_count.return_value = 0
+    repo.get_next_version_number.return_value = 4
+    repo.create.side_effect = _create
+    repo.create_version.side_effect = _create_version
+    repo.add_tag = AsyncMock()
+    repo.add_build.side_effect = _add_build
     return repo
 
 
@@ -136,10 +246,12 @@ def app():  # type: ignore[no-untyped-def]
     """FastAPI application instance with dependency overrides for contract testing."""
     from built.interface.api.app import create_app
     from built.interface.dependencies.actors import get_http_client
+    from built.interface.dependencies.auth import get_current_actor_id
     from built.interface.dependencies.db import (
         get_actor_repository,
         get_db,
         get_inbox_repository,
+        get_model_repository,
     )
     from built.interface.dependencies.federation import get_inbox_handler_service
 
@@ -151,6 +263,9 @@ def app():  # type: ignore[no-untyped-def]
     async def _fake_get_actor_repo():  # type: ignore[return]
         yield _make_fake_actor_repo()
 
+    async def _fake_get_model_repo():  # type: ignore[return]
+        yield _make_fake_model_repo()
+
     async def _fake_get_inbox_repo():  # type: ignore[return]
         yield _make_fake_inbox_repo()
 
@@ -160,16 +275,30 @@ def app():  # type: ignore[no-untyped-def]
     def _fake_get_inbox_handler():  # type: ignore[return]
         return _make_fake_inbox_handler()
 
+    async def _fake_get_current_actor_id() -> str:
+        return "http://built.test/users/leo"
+
     application.dependency_overrides[get_db] = _fake_get_db
     application.dependency_overrides[get_actor_repository] = _fake_get_actor_repo
+    application.dependency_overrides[get_model_repository] = _fake_get_model_repo
     application.dependency_overrides[get_inbox_repository] = _fake_get_inbox_repo
     application.dependency_overrides[get_http_client] = _fake_get_http_client
     application.dependency_overrides[get_inbox_handler_service] = _fake_get_inbox_handler
+    application.dependency_overrides[get_current_actor_id] = _fake_get_current_actor_id
 
     # app.state values required by delivery queue, kubo, and other dependencies.
     application.state.http_client = httpx.AsyncClient()
     application.state.delivery_queue = AsyncMock()
-    application.state.kubo_client = MagicMock()
+    kubo = MagicMock()
+    kubo.ipfs_uri.side_effect = lambda cid: f"ipfs://{cid}"
+    kubo.gateway_url_for.side_effect = (
+        lambda cid: f"http://localhost:8080/ipfs/{cid}"
+    )
+    kubo.add = AsyncMock(
+        return_value="bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi"
+    )
+    kubo.pin_add = AsyncMock()
+    application.state.kubo_client = kubo
 
     return application
 

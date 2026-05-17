@@ -4,11 +4,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 import jwt
-from passlib.context import CryptContext
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
 
 from built.domain.actors.ports import ActorRepositoryPort
 
-_pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+_ph = PasswordHasher()
 
 _JWT_ALGORITHM = "HS256"
 _TOKEN_LIFETIME_DAYS = 7
@@ -28,12 +29,17 @@ class AuthService:
         """Verify credentials. Returns a signed JWT token. Raises ValueError if invalid."""
         actor = await self._repo.get_local_by_username(username)
         if actor is None or actor.password_hash is None:
-            # Constant-time path: run a dummy verify so timing is the same.
-            _pwd_context.dummy_verify()
+            import contextlib
+
+            # Constant-time path: dummy verify prevents timing oracle.
+            with contextlib.suppress(Exception):
+                _ph.verify("$argon2id$v=19$m=65536,t=3,p=4$deadbeef$deadbeef", "dummy")
             raise ValueError("invalid username or password")
 
-        if not _pwd_context.verify(password, actor.password_hash):
-            raise ValueError("invalid username or password")
+        try:
+            _ph.verify(actor.password_hash, password)
+        except VerifyMismatchError:
+            raise ValueError("invalid username or password") from None
 
         now = datetime.now(UTC)
         payload = {
