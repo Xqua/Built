@@ -2,44 +2,14 @@
 
 This is the target you are building toward. Every phase, every sub-agent task, every playbook decision is justified by whether it gets us closer to this demo landing in a stranger's hands.
 
-
 ## Critical operating constraints
 
-### 1. Preserve your context. Work through sub-agents.
 
-**Same rule as the backend.** You are the orchestrator. Plan, delegate, review, decide. Sub-agents do the file-reading, the component-writing, the test-running. If you find yourself opening a fifth file in the same turn, stop and spawn a sub-agent.
+CRITICAL: The frontend playbook is the source of truth.
 
-Each sub-agent gets: scoped task, relevant playbook sections, acceptance criteria, instructions to return a concise summary. Sub-agents may delegate further.
+The SDK is the only sanctioned way to talk to the backend.
 
-### 2. The frontend playbook is the source of truth.
-
-Create `/frontend/playbook/` with these initial files:
-
-```
-00-meta.md                  — How to use the playbook
-01-architecture.md          — App router structure, layering, data flow
-02-conventions.md           — Naming, file structure, types, formatting
-03-testing.md               — Unit, component, E2E coverage requirements
-04-design-system.md         — Tokens, components, accessibility baseline
-05-sdk-usage.md             — How the SDK is consumed; no hand-rolled fetch
-06-server-vs-client.md      — RSC defaults, when to opt into client components
-07-seo-and-meta.md          — Open Graph, JSON-LD, sitemap, RSS
-08-state-and-cache.md       — Tanstack Query, server state, optimistic updates
-09-i18n.md                  — Locale handling, copy strategy
-10-perf-budget.md           — LCP, CLS, bundle size limits, image strategy
-11-review-checklist.md      — Applied to every code round
-```
-
-Start with `00`, `01`, `05`, `06`, `11`. Grow the rest as decisions are needed.
-
-### 3. The SDK is the only sanctioned way to talk to the backend.
-
-Hand-rolled `fetch` calls are a playbook violation. Every backend interaction goes through the generated TypeScript SDK. If the SDK is missing a method, the answer is to fix the backend's OpenAPI spec and regenerate — never to bypass.
-
-### 4. Every code round is reviewed against the playbook.
-
-Sub-agent finishes work → review sub-agent diffs against `11-review-checklist.md` → you accept only when review passes. If the playbook needs to change, update it deliberately in a separate step.
-
+Every code round is reviewed against the playbook.
 
 ## The demo
 
