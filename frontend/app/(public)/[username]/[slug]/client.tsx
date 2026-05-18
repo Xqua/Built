@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { baseUrl } from '@/lib/sdk'
 import { copy } from '@/lib/copy'
+import { ModelViewer } from '@/components/viewer/model-viewer'
 
 interface Props {
   username: string
@@ -94,14 +95,18 @@ export function ModelDetailClient({ username, slug, initialModel, initialActor }
 
       <Separator />
 
-      {/* 3D viewer placeholder */}
-      <div
-        data-testid="viewer-placeholder"
-        className="relative w-full overflow-hidden rounded-xl bg-zinc-900 text-zinc-400 flex items-center justify-center"
-        style={{ aspectRatio: '16/9' }}
-      >
-        <span className="text-sm">{copy.models.viewerPlaceholder}</span>
-      </div>
+      {/* 3D viewer */}
+      {downloadUrl ? (
+        <ModelViewer fileUrl={downloadUrl} thumbnailUrl={safeStr(model.thumbnail_url) || undefined} />
+      ) : (
+        <div
+          data-testid="viewer-placeholder"
+          className="relative w-full overflow-hidden rounded-xl bg-zinc-900 text-zinc-400 flex items-center justify-center"
+          style={{ aspectRatio: '16/9' }}
+        >
+          <span className="text-sm">{copy.models.viewerPlaceholder}</span>
+        </div>
+      )}
 
       {/* Description */}
       {description && (
