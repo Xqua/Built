@@ -7,11 +7,11 @@ No I/O required — all pure Python.
 from datetime import UTC, datetime
 
 import pytest
+from pydantic import ValidationError
 
 from built.domain.activities.entities import Activity, ActivityType
 from built.domain.actors.entities import ActorId, create_local_actor
 from built.domain.models.entities import Model, ModelId, ModelVersion, VersionId
-
 
 # ---------------------------------------------------------------------------
 # ActivityType
@@ -67,7 +67,7 @@ class TestActivity:
     def test_activity_is_frozen(self) -> None:
         """Activity is immutable — direct attribute assignment must raise."""
         activity = self._make()
-        with pytest.raises(Exception):
+        with pytest.raises((ValidationError, TypeError)):
             activity.id = "tampered"  # type: ignore[misc]
 
     def test_activity_stores_all_fields(self) -> None:
@@ -109,7 +109,7 @@ class TestModelEntity:
 
     def test_model_is_frozen(self) -> None:
         m = self._make()
-        with pytest.raises(Exception):
+        with pytest.raises((ValidationError, TypeError)):
             m.slug = "tampered"  # type: ignore[misc]
 
     def test_model_fields_are_correct(self) -> None:
@@ -141,7 +141,7 @@ class TestModelVersionEntity:
 
     def test_version_is_frozen(self) -> None:
         v = self._make()
-        with pytest.raises(Exception):
+        with pytest.raises((ValidationError, TypeError)):
             v.version_number = 99  # type: ignore[misc]
 
     def test_derived_from_url_defaults_to_none(self) -> None:

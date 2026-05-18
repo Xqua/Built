@@ -21,7 +21,6 @@ from built.infrastructure.db.repositories.models import ModelRepository
 from built.infrastructure.federation.signatures import generate_rsa_keypair
 from built.infrastructure.ipfs.client import KuboClient
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -65,9 +64,7 @@ async def test_kubo_add_returns_valid_cid(settings_obj, http_client):
     cid = await kubo.add(content, "hello.txt")
 
     # kubo returns either CIDv0 (Qm...) or CIDv1 (bafy...) depending on settings.
-    assert cid.startswith("Qm") or cid.startswith("bafy"), (
-        f"Unexpected CID format: {cid!r}"
-    )
+    assert cid.startswith("Qm") or cid.startswith("bafy"), f"Unexpected CID format: {cid!r}"
 
 
 @pytest.mark.integration

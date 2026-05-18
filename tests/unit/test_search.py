@@ -4,13 +4,12 @@ Tests for ModelRepository search and any search service wrappers.
 All I/O is mocked — no database connection required.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from built.infrastructure.db.repositories.models import ModelRepository
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -31,7 +30,7 @@ def _make_model_orm(
     m.description = description
     m.format = model_format
     m.license = license_
-    m.created_at = datetime(2026, 5, 1, tzinfo=timezone.utc)
+    m.created_at = datetime(2026, 5, 1, tzinfo=UTC)
     return m
 
 
@@ -237,8 +236,7 @@ class TestSearchCursor:
     async def test_search_returns_multiple_results(self) -> None:
         """search() can return multiple matching model ORM objects."""
         models = [
-            _make_model_orm(model_id=f"https://built.club/users/leo/bracket-{i}")
-            for i in range(3)
+            _make_model_orm(model_id=f"https://built.club/users/leo/bracket-{i}") for i in range(3)
         ]
         repo = _make_repo_with_search_results(models, total=3)
 

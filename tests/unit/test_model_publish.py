@@ -4,7 +4,7 @@ All I/O (IPFS, database) is mocked. No network or database connection required.
 """
 
 import hashlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -13,7 +13,6 @@ from built.application.models.interactions import ModelInteractionService
 from built.application.models.publish import ModelPublishService, _compute_content_hash
 from built.infrastructure.db.models import ModelORM, ModelVersionORM
 from built.infrastructure.db.repositories.models import ModelRepository
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -31,9 +30,7 @@ def _make_ipfs(cid: str = "bafytest123") -> MagicMock:
     ipfs.add = AsyncMock(return_value=cid)
     ipfs.pin_add = AsyncMock(return_value=None)
     ipfs.pin_ls = AsyncMock(return_value=True)
-    ipfs.gateway_url_for = MagicMock(
-        side_effect=lambda c: f"https://built.club/ipfs/{c}"
-    )
+    ipfs.gateway_url_for = MagicMock(side_effect=lambda c: f"https://built.club/ipfs/{c}")
     ipfs.ipfs_uri = MagicMock(side_effect=lambda c: f"ipfs://{c}")
     return ipfs
 
@@ -79,7 +76,7 @@ def _make_version_orm(
     v.media_type = media_type
     v.thumbnail_cid = thumbnail_cid
     v.derived_from_url = derived_from_url
-    v.published_at = datetime(2026, 5, 17, 0, 0, 0, tzinfo=timezone.utc)
+    v.published_at = datetime(2026, 5, 17, 0, 0, 0, tzinfo=UTC)
     return v
 
 
@@ -92,9 +89,7 @@ def _make_repo(
 ) -> MagicMock:
     repo = MagicMock(spec=ModelRepository)
     repo.get_by_author_slug = AsyncMock(return_value=existing_model)
-    repo.get_by_id = AsyncMock(
-        return_value=created_model or existing_model
-    )
+    repo.get_by_id = AsyncMock(return_value=created_model or existing_model)
     repo.create = AsyncMock(return_value=created_model or _make_model_orm())
     repo.create_version = AsyncMock(
         return_value=created_version or _make_version_orm(version_number=next_version_number)
@@ -130,7 +125,7 @@ class TestComputeContentHash:
         content = b"hello world"
         result = _compute_content_hash(content)
         assert result.startswith("sha256:")
-        hex_part = result[len("sha256:"):]
+        hex_part = result[len("sha256:") :]
         assert len(hex_part) == 64
         assert all(c in "0123456789abcdef" for c in hex_part)
 

@@ -5,7 +5,7 @@ Covers branches not reached in test_model_publish.py:
 - interactions.py lines 58, 78-84, 101, 138-155
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -14,7 +14,6 @@ from built.application.models.interactions import ModelInteractionService
 from built.application.models.publish import ModelPublishService
 from built.infrastructure.db.models import ModelORM, ModelVersionORM
 from built.infrastructure.db.repositories.models import ModelRepository
-
 
 # ---------------------------------------------------------------------------
 # Helpers (duplicated from test_model_publish.py for isolation)
@@ -70,7 +69,7 @@ def _make_version_orm(
     v.media_type = "application/octet-stream"
     v.thumbnail_cid = thumbnail_cid
     v.derived_from_url = derived_from_url
-    v.published_at = datetime(2026, 5, 17, tzinfo=timezone.utc)
+    v.published_at = datetime(2026, 5, 17, tzinfo=UTC)
     return v
 
 
@@ -228,7 +227,7 @@ async def test_delete_model_wrong_author_raises() -> None:
 @pytest.mark.asyncio
 async def test_delete_model_already_deleted_is_idempotent() -> None:
     """delete_model returns the model unchanged when already deleted."""
-    deleted_model = _make_model_orm(deleted_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
+    deleted_model = _make_model_orm(deleted_at=datetime(2026, 1, 1, tzinfo=UTC))
     repo = _make_repo(existing_model=deleted_model)
     svc = ModelPublishService(
         model_repo=repo,
@@ -450,12 +449,11 @@ async def test_pin_model_without_factory_raises_runtime_error() -> None:
 async def test_pin_model_duplicate_raises_value_error() -> None:
     """pin_model raises ValueError on duplicate (actor_id, model_version_id)."""
     from sqlalchemy.exc import IntegrityError
+
     from built.infrastructure.db.models import PinORM
 
     repo = MagicMock(spec=ModelRepository)
-    repo.add_pin = AsyncMock(
-        side_effect=IntegrityError(None, None, Exception("uq_pin"))
-    )
+    repo.add_pin = AsyncMock(side_effect=IntegrityError(None, None, Exception("uq_pin")))
 
     svc = ModelInteractionService(
         model_repo=repo,

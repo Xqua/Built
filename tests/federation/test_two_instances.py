@@ -47,7 +47,7 @@ from typing import Any
 
 import pytest
 
-from tests.federation.conftest import BASE_A, BASE_B, DOMAIN_A, DOMAIN_B
+from tests.federation.conftest import BASE_A, DOMAIN_A, DOMAIN_B
 
 pytestmark = pytest.mark.federation
 
@@ -55,6 +55,7 @@ pytestmark = pytest.mark.federation
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _activity_id(tag: str = "") -> str:
     """Generate a unique HTTPS activity URI."""
@@ -79,7 +80,7 @@ async def _signed_post(
     from built.infrastructure.federation.signatures import sign_request
 
     body = json.dumps(activity).encode()
-    path = url.split(domain, 1)[-1]  # e.g. "/users/alice/inbox"
+    _path = url.split(domain, 1)[-1]  # noqa: F841 — kept for readability
     key_id = f"{actor_id}#main-key"
 
     headers = await sign_request(
@@ -97,6 +98,7 @@ async def _signed_post(
 # ---------------------------------------------------------------------------
 # Step 1 — Follow
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_step1_follow(
@@ -119,7 +121,7 @@ async def test_step1_follow(
     bob_private_pem = seeded_actors["bob_private_pem"]
 
     alice_id = alice.id  # http://a.built.local/users/alice
-    bob_id = bob.id      # http://b.built.local/users/bob
+    bob_id = bob.id  # http://b.built.local/users/bob
     alice_inbox = f"{alice_id}/inbox"
 
     follow_activity: dict[str, Any] = {
@@ -160,6 +162,7 @@ async def test_step1_follow(
 # ---------------------------------------------------------------------------
 # Step 2 — Publish + deliver to B
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_step2_publish(
@@ -222,7 +225,7 @@ async def test_step2_publish(
     create_activity: dict[str, Any] = {
         "@context": [
             "https://www.w3.org/ns/activitystreams",
-            f"https://built.xqua.org/ns/v1",
+            "https://built.xqua.org/ns/v1",
         ],
         "type": "Create",
         "id": activity_id,
@@ -261,15 +264,14 @@ async def test_step2_publish(
         repo_b = InboxRepository(session_b)
         item = await repo_b.get_by_activity_id(activity_id)
 
-    assert item is not None, (
-        "Expected B's inbox to record the Create activity from A"
-    )
+    assert item is not None, "Expected B's inbox to record the Create activity from A"
     assert item.activity_type == "Create"
 
 
 # ---------------------------------------------------------------------------
 # Step 3 — Built activity
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_step3_built(
@@ -285,8 +287,9 @@ async def test_step3_built(
     - A's inbox returns 202.
     - A records a BuildORM row for the version.
     """
-    from built.infrastructure.db.models import BuildORM
     from sqlalchemy import select
+
+    from built.infrastructure.db.models import BuildORM
 
     alice = seeded_actors["alice"]
     bob = seeded_actors["bob"]
@@ -365,14 +368,13 @@ async def test_step3_built(
     )
 
     assert response.status_code == 202, (
-        f"Expected 202 from A's inbox for Built activity, got {response.status_code}: {response.text}"
+        "Expected 202 from A's inbox for Built activity, got "
+        f"{response.status_code}: {response.text}"
     )
 
     # Verify A recorded a BuildORM.
     async with sf_a() as session_a:
-        result = await session_a.execute(
-            select(BuildORM).where(BuildORM.id == activity_id)
-        )
+        result = await session_a.execute(select(BuildORM).where(BuildORM.id == activity_id))
         build_row = result.scalar_one_or_none()
 
     assert build_row is not None, (
@@ -385,6 +387,7 @@ async def test_step3_built(
 # ---------------------------------------------------------------------------
 # Step 4 — Remix (skeleton)
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_step4_remix(
@@ -402,7 +405,7 @@ async def test_step4_remix(
     Marking as xfail pending full service wiring (delivery queue + IPFS mock).
     """
     client_b = two_instances["client_b"]
-    bob = seeded_actors["bob"]
+    _bob = seeded_actors["bob"]  # noqa: F841 — unused in this step
 
     # The remix endpoint path: POST /users/{username}/{model_slug}/remix
     # Alice's model slug is "test-bracket" on domain A; we're posting on B.
@@ -433,6 +436,7 @@ async def test_step4_remix(
 # Step 5 — Pin
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_step5_pin(
     two_instances: dict[str, Any],
@@ -447,8 +451,9 @@ async def test_step5_pin(
     - A's inbox returns 202.
     - A records a PinORM row for bob pinning the version.
     """
-    from built.infrastructure.db.models import PinORM, ModelORM, ModelVersionORM
     from sqlalchemy import select
+
+    from built.infrastructure.db.models import ModelORM, ModelVersionORM, PinORM
 
     alice = seeded_actors["alice"]
     bob = seeded_actors["bob"]
@@ -469,24 +474,28 @@ async def test_step5_pin(
         )
         if existing.scalar_one_or_none() is None:
             model_id = f"{BASE_A}/users/alice/test-bracket"
-            session_a.add(ModelORM(
-                id=model_id,
-                slug="test-bracket",
-                author_id=alice_id,
-                title="Test Bracket",
-                description="Smoke test model",
-                format="FCStd",
-                license="CC-BY-4.0",
-            ))
-            session_a.add(ModelVersionORM(
-                id=version_id,
-                model_id=model_id,
-                version_number=1,
-                ipfs_cid=fake_cid,
-                content_hash="sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-                file_size=204800,
-                media_type="application/octet-stream",
-            ))
+            session_a.add(
+                ModelORM(
+                    id=model_id,
+                    slug="test-bracket",
+                    author_id=alice_id,
+                    title="Test Bracket",
+                    description="Smoke test model",
+                    format="FCStd",
+                    license="CC-BY-4.0",
+                )
+            )
+            session_a.add(
+                ModelVersionORM(
+                    id=version_id,
+                    model_id=model_id,
+                    version_number=1,
+                    ipfs_cid=fake_cid,
+                    content_hash="sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                    file_size=204800,
+                    media_type="application/octet-stream",
+                )
+            )
             await session_a.commit()
 
     activity_id = _activity_id("pin")
@@ -511,7 +520,8 @@ async def test_step5_pin(
     )
 
     assert response.status_code == 202, (
-        f"Expected 202 from A's inbox for Pin/Like activity, got {response.status_code}: {response.text}"
+        "Expected 202 from A's inbox for Pin/Like activity, got "
+        f"{response.status_code}: {response.text}"
     )
 
     # Verify A recorded a PinORM.
@@ -532,6 +542,7 @@ async def test_step5_pin(
 # ---------------------------------------------------------------------------
 # Step 6 — Mastodon compatibility
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_step6_mastodon_compat(
@@ -563,9 +574,7 @@ async def test_step6_mastodon_compat(
     data = response.json()
 
     # Core AP Person fields.
-    assert data.get("type") == "Person", (
-        f"Expected type=Person, got {data.get('type')!r}"
-    )
+    assert data.get("type") == "Person", f"Expected type=Person, got {data.get('type')!r}"
     for field in ("inbox", "outbox", "followers", "following"):
         assert field in data, f"Actor document missing required AP field: {field!r}"
 
@@ -591,6 +600,7 @@ async def test_step6_mastodon_compat(
 # ---------------------------------------------------------------------------
 # Step 7 — Cross-instance search (skeleton)
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_step7_search(
@@ -633,9 +643,7 @@ async def test_step7_search(
 
     # REST envelope shape — these fields must always be present.
     assert "query" in data, "Search response missing 'query' field"
-    assert data["query"] == "bracket", (
-        f"Expected query='bracket', got {data['query']!r}"
-    )
+    assert data["query"] == "bracket", f"Expected query='bracket', got {data['query']!r}"
     assert "total" in data, "Search response missing 'total' field"
     assert "results" in data, "Search response missing 'results' field"
     assert isinstance(data["results"], list), "'results' must be a list"

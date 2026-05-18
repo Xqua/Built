@@ -4,20 +4,18 @@ All I/O is mocked — no database, no network.
 """
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import format_datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from built.infrastructure.db.models import ActorORM, BlockORM, DefederationORM, InboxItemORM
+from built.infrastructure.db.models import BlockORM, DefederationORM
 from built.infrastructure.db.repositories.actors import ActorRepository
 from built.infrastructure.db.repositories.inbox import InboxRepository
 from built.infrastructure.db.repositories.models import ModelRepository
 from built.infrastructure.db.repositories.moderation import ModerationRepository
 from built.infrastructure.federation.inbox import InboxProcessor
-from built.infrastructure.federation.signatures import generate_rsa_keypair
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -37,7 +35,7 @@ def _make_block_orm(
     b.id = 1
     b.blocker_id = blocker_id
     b.blocked_id = blocked_id
-    b.created_at = datetime(2026, 5, 17, tzinfo=timezone.utc)
+    b.created_at = datetime(2026, 5, 17, tzinfo=UTC)
     return b
 
 
@@ -46,7 +44,7 @@ def _make_defederation_orm(domain: str = BAD_DOMAIN) -> DefederationORM:
     d.id = 1
     d.domain = domain
     d.reason = "Bad actor"
-    d.added_at = datetime(2026, 5, 17, tzinfo=timezone.utc)
+    d.added_at = datetime(2026, 5, 17, tzinfo=UTC)
     return d
 
 
@@ -62,9 +60,7 @@ def _make_moderation_repo(
     repo.block = AsyncMock(return_value=block_orm or _make_block_orm())
     repo.unblock = AsyncMock(return_value=None)
     repo.is_blocked = AsyncMock(return_value=is_blocked)
-    repo.defederate_domain = AsyncMock(
-        return_value=defederation_orm or _make_defederation_orm()
-    )
+    repo.defederate_domain = AsyncMock(return_value=defederation_orm or _make_defederation_orm())
     repo.is_defederated = AsyncMock(return_value=is_defederated)
     repo.list_defederations = AsyncMock(return_value=defederations or [])
     return repo
@@ -120,7 +116,10 @@ def _signed_headers_with_key_id(key_id: str) -> dict[str, str]:
         "Host": "built.test",
         "Date": _fresh_date(),
         "Content-Type": "application/activity+json",
-        "Signature": f'keyId="{key_id}",algorithm="rsa-sha256",headers="(request-target) host date",signature="fakesig"',
+        "Signature": (
+            f'keyId="{key_id}",algorithm="rsa-sha256",'
+            'headers="(request-target) host date",signature="fakesig"'
+        ),
     }
 
 
@@ -204,9 +203,7 @@ async def test_defederated_domain_returns_403() -> None:
     headers = _signed_headers_with_key_id(key_id)
 
     session = AsyncMock()
-    status, msg = await processor.process(
-        session, "POST", "/users/alice/inbox", headers, body
-    )
+    status, msg = await processor.process(session, "POST", "/users/alice/inbox", headers, body)
 
     assert status == 403
     assert msg == "instance defederated"
@@ -228,9 +225,7 @@ async def test_non_defederated_domain_is_not_blocked_by_moderation() -> None:
     headers = _signed_headers_with_key_id(key_id)
 
     session = AsyncMock()
-    status, msg = await processor.process(
-        session, "POST", "/users/alice/inbox", headers, body
-    )
+    status, msg = await processor.process(session, "POST", "/users/alice/inbox", headers, body)
 
     # Should proceed past defederation check and fail on signature verification,
     # not on defederation.
@@ -248,9 +243,7 @@ async def test_no_moderation_repo_skips_defederation_check() -> None:
     headers = _signed_headers_with_key_id(key_id)
 
     session = AsyncMock()
-    status, msg = await processor.process(
-        session, "POST", "/users/alice/inbox", headers, body
-    )
+    status, msg = await processor.process(session, "POST", "/users/alice/inbox", headers, body)
 
     # Without moderation, the request proceeds (and fails on sig verification, not 403).
     assert status != 403

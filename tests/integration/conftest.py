@@ -20,7 +20,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from testcontainers.core.generic import DockerContainer
 from testcontainers.postgres import PostgresContainer
 
-
 # ---------------------------------------------------------------------------
 # Container fixtures (session-scoped — started once per test run)
 # ---------------------------------------------------------------------------
@@ -122,7 +121,6 @@ async def engine(db_url: str, settings_obj):  # noqa: ARG001 — settings_obj fo
     inside a running event loop raises RuntimeError, so we offload the
     migration call to a worker thread (which has no running loop of its own).
     """
-    import concurrent.futures
 
     # Run migrations with a plain psycopg2-compatible sync URL.
     # db_url is "postgresql+asyncpg://..." — strip the +asyncpg driver suffix so

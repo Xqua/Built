@@ -28,7 +28,6 @@ from built.infrastructure.federation.signatures import (
     verify_request,
 )
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -280,9 +279,7 @@ async def test_inbox_item_mark_processed(db_session, settings_obj):
 async def test_inbox_item_returns_none_for_unknown_id(db_session, settings_obj):
     """get_by_activity_id returns None for an activity_id that does not exist."""
     inbox_repo = InboxRepository(db_session)
-    result = await inbox_repo.get_by_activity_id(
-        "https://remote.example/activities/does-not-exist"
-    )
+    result = await inbox_repo.get_by_activity_id("https://remote.example/activities/does-not-exist")
     assert result is None
 
 

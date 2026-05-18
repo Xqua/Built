@@ -7,7 +7,8 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from built.application.actors.signup import ActorSignupService, _ph as _pwd_context
+from built.application.actors.signup import ActorSignupService
+from built.application.actors.signup import _ph as _pwd_context
 from built.infrastructure.db.models import ActorORM
 from built.infrastructure.federation.signatures import generate_rsa_keypair
 
@@ -146,9 +147,7 @@ async def test_generated_keypair_is_valid_rsa2048() -> None:
     orm = captured_orm[0]
     assert orm.private_key_pem is not None
 
-    private_key = serialization.load_pem_private_key(
-        orm.private_key_pem.encode(), password=None
-    )
+    private_key = serialization.load_pem_private_key(orm.private_key_pem.encode(), password=None)
     assert isinstance(private_key, rsa.RSAPrivateKey)
     assert private_key.key_size == 2048
 

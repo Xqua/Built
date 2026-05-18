@@ -1,33 +1,36 @@
-.PHONY: install lint format check-format typecheck test test-integration test-federation generate-openapi dev ci
+.PHONY: install sync lint format check-format typecheck test test-integration test-federation generate-openapi dev ci
 
 install:
-	pip install -e ".[dev]"
+	uv sync --extra dev
+
+sync:
+	uv sync --extra dev
 
 lint:
-	ruff check src/ tests/
+	uv run ruff check src/ tests/
 
 format:
-	ruff format src/ tests/
+	uv run ruff format src/ tests/
 
 check-format:
-	ruff format --check src/ tests/
-
-ci: check-format lint typecheck test
+	uv run ruff format --check src/ tests/
 
 typecheck:
-	mypy --strict src/built/
+	uv run mypy --strict src/built/
 
 test:
-	pytest tests/unit/ tests/contract/ -v
+	uv run pytest tests/unit/ tests/contract/ -v
 
 test-integration:
-	pytest tests/integration/ -m integration -v
+	uv run pytest tests/integration/ -m integration -v
 
 test-federation:
-	pytest tests/federation/ -m federation -v
+	uv run pytest tests/federation/ -m federation -v
 
 generate-openapi:
-	python scripts/generate_openapi.py
+	uv run python scripts/generate_openapi.py
 
 dev:
-	uvicorn built.main:app --reload --host 0.0.0.0 --port 8000
+	uv run uvicorn built.main:app --reload --host 0.0.0.0 --port 8000
+
+ci: check-format lint typecheck test

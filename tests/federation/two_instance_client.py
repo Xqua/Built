@@ -64,7 +64,7 @@ class TwoInstanceClient:
         await self._client_b.aclose()
 
     # Context-manager support so callers can use ``async with TwoInstanceClient(...) as c:``
-    async def __aenter__(self) -> "TwoInstanceClient":
+    async def __aenter__(self) -> TwoInstanceClient:
         return self
 
     async def __aexit__(self, *_: object) -> None:

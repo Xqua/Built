@@ -12,7 +12,6 @@ from built.application.actors.federation import ActorFederationService
 from built.domain.actors.entities import ActorId
 from built.infrastructure.db.models import ActorORM
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -140,7 +139,9 @@ class TestFetchRemoteActorRemote:
             "outbox": f"{actor_url}/outbox",
             "followers": f"{actor_url}/followers",
             "following": f"{actor_url}/following",
-            "publicKey": {"publicKeyPem": "-----BEGIN PUBLIC KEY-----\nfake\n-----END PUBLIC KEY-----"},
+            "publicKey": {
+                "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nfake\n-----END PUBLIC KEY-----"
+            },
         }
         persisted_orm = _make_actor_orm(username="dave", domain="remote.test", is_local=False)
 

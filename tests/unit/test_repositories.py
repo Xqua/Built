@@ -3,20 +3,17 @@
 These tests mock the SQLAlchemy AsyncSession — no database connection required.
 """
 
-import base64
-from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from built.infrastructure.db.repositories.actors import (
-    ActorRepository,
     _decode_cursor,
     _encode_cursor,
 )
 from built.infrastructure.db.repositories.inbox import InboxRepository
 from built.infrastructure.db.repositories.models import ModelRepository
-
 
 # ---------------------------------------------------------------------------
 # Cursor encode / decode
@@ -25,7 +22,7 @@ from built.infrastructure.db.repositories.models import ModelRepository
 
 class TestCursorEncoding:
     def test_encode_decode_roundtrip(self) -> None:
-        ts = datetime(2026, 5, 17, 12, 0, 0, tzinfo=timezone.utc)
+        ts = datetime(2026, 5, 17, 12, 0, 0, tzinfo=UTC)
         row_id = "https://built.club/users/leo/parametric-bracket"
         token = _encode_cursor(ts, row_id)
 
@@ -37,7 +34,7 @@ class TestCursorEncoding:
         assert decoded_id == row_id
 
     def test_encode_produces_urlsafe_base64(self) -> None:
-        ts = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        ts = datetime(2026, 1, 1, tzinfo=UTC)
         token = _encode_cursor(ts, "some/id+with=special")
         # base64url must not contain '+' or '/' (standard base64 chars).
         assert "+" not in token
@@ -47,10 +44,12 @@ class TestCursorEncoding:
         """models.py also exposes _encode_cursor / _decode_cursor — verify they share semantics."""
         from built.infrastructure.db.repositories.models import (
             _decode_cursor as m_decode,
+        )
+        from built.infrastructure.db.repositories.models import (
             _encode_cursor as m_encode,
         )
 
-        ts = datetime(2025, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+        ts = datetime(2025, 12, 31, 23, 59, 59, tzinfo=UTC)
         row_id = "https://a.example/obj/42"
         token = m_encode(ts, row_id)
         rt_ts, rt_id = m_decode(token)
@@ -59,7 +58,7 @@ class TestCursorEncoding:
 
     def test_cursor_is_reversible_with_pipe_in_id(self) -> None:
         """The pipe delimiter must not corrupt IDs that contain pipe characters."""
-        ts = datetime(2026, 3, 10, tzinfo=timezone.utc)
+        ts = datetime(2026, 3, 10, tzinfo=UTC)
         # Use split("|", 1) so only the first pipe separates ts from id.
         row_id = "weird|id|with|pipes"
         token = _encode_cursor(ts, row_id)
@@ -105,9 +104,7 @@ class TestGetNextVersionNumber:
 
 
 class TestModelRepositorySearch:
-    def _make_repo_with_results(
-        self, models: list[object], total: int
-    ) -> ModelRepository:
+    def _make_repo_with_results(self, models: list[object], total: int) -> ModelRepository:
         session = AsyncMock()
 
         # search() calls execute() twice: once for results, once for count.
@@ -149,7 +146,7 @@ class TestModelRepositorySearch:
     @pytest.mark.asyncio
     async def test_search_with_cursor_calls_execute(self) -> None:
         """Cursor path must still call execute (no short-circuit on cursor presence)."""
-        ts = datetime(2026, 5, 1, tzinfo=timezone.utc)
+        ts = datetime(2026, 5, 1, tzinfo=UTC)
         cursor = _encode_cursor(ts, "https://built.club/users/leo/m")
 
         repo = self._make_repo_with_results([], 0)

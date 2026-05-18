@@ -5,9 +5,9 @@ the signatures test module are reused.
 """
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -24,7 +24,6 @@ from built.infrastructure.db.repositories.models import ModelRepository
 from built.infrastructure.federation.inbox import InboxProcessor
 from built.infrastructure.federation.signatures import generate_rsa_keypair, sign_request
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -36,11 +35,11 @@ ACTIVITY_ID = "https://remote.example/activities/abc123"
 
 
 def _fresh_date() -> str:
-    return format_datetime(datetime.now(tz=timezone.utc), usegmt=True)
+    return format_datetime(datetime.now(tz=UTC), usegmt=True)
 
 
 def _stale_date() -> str:
-    old = datetime.now(tz=timezone.utc) - timedelta(seconds=400)
+    old = datetime.now(tz=UTC) - timedelta(seconds=400)
     return format_datetime(old, usegmt=True)
 
 
@@ -129,7 +128,11 @@ async def test_duplicate_activity_id_returns_200_without_verifying() -> None:
     session = AsyncMock()
     body = _make_follow_body()
     # No valid Signature header — if sig verification ran, this would be 401.
-    headers = {"Host": "built.local", "Date": _fresh_date(), "Content-Type": "application/activity+json"}
+    headers = {
+        "Host": "built.local",
+        "Date": _fresh_date(),
+        "Content-Type": "application/activity+json",
+    }
 
     status, msg = await processor.process(session, "POST", "/users/alice/inbox", headers, body)
 
@@ -354,7 +357,12 @@ async def test_handle_follow_does_not_duplicate_existing_follow() -> None:
 
     await processor._handle_follow(
         session,
-        {"id": ACTIVITY_ID, "type": "Follow", "actor": ACTOR_URI, "object": "https://built.local/users/alice"},
+        {
+            "id": ACTIVITY_ID,
+            "type": "Follow",
+            "actor": ACTOR_URI,
+            "object": "https://built.local/users/alice",
+        },
     )
 
     actor_repo.add_follow.assert_not_called()

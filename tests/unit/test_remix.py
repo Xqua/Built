@@ -3,7 +3,7 @@
 All I/O is mocked — no database, no IPFS, no network.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -13,7 +13,6 @@ from built.application.models.remix import RemixService, _check_license_compatib
 from built.infrastructure.db.models import ModelORM, ModelVersionORM
 from built.infrastructure.db.repositories.models import ModelRepository
 from built.interface.schemas.models import ModelCreateRequest
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -57,7 +56,7 @@ def _make_version_orm(
     v.media_type = "application/octet-stream"
     v.thumbnail_cid = None
     v.derived_from_url = derived_from_url
-    v.published_at = datetime(2026, 5, 17, 0, 0, 0, tzinfo=timezone.utc)
+    v.published_at = datetime(2026, 5, 17, 0, 0, 0, tzinfo=UTC)
     return v
 
 

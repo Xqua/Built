@@ -99,9 +99,7 @@ async def test_delivery_queue_table_columns(engine):
         "failed",
         "created_at",
     }
-    assert required.issubset(columns), (
-        f"Missing columns in delivery_queue: {required - columns}"
-    )
+    assert required.issubset(columns), f"Missing columns in delivery_queue: {required - columns}"
 
 
 @pytest.mark.integration

@@ -4,7 +4,7 @@ All tests mock DB sessions, the HTTP client, and the signature function.
 No real I/O is performed.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -17,7 +17,6 @@ from built.infrastructure.federation.delivery import (
     MAX_ATTEMPTS,
     DeliveryQueue,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -60,7 +59,7 @@ def _make_queue_item(
     item.key_id = "https://built.example/users/leo#main-key"
     item.attempts = attempts
     item.last_attempt_at = None
-    item.next_attempt_at = datetime.now(tz=timezone.utc)
+    item.next_attempt_at = datetime.now(tz=UTC)
     item.succeeded = False
     item.failed = False
     return item
@@ -207,7 +206,7 @@ async def test_process_due_schedules_retry_on_500() -> None:
     client = _make_http_client(500)
     queue = DeliveryQueue(client)
 
-    before = datetime.now(tz=timezone.utc)
+    before = datetime.now(tz=UTC)
 
     with patch(
         "built.infrastructure.federation.delivery.sign_request",
@@ -220,8 +219,8 @@ async def test_process_due_schedules_retry_on_500() -> None:
     assert item.attempts == 1
     # next_attempt_at should be in the future by the first backoff delay
     assert item.next_attempt_at > before
-    expected_delay = BACKOFF_SECONDS[0]  # first retry: 10s
-    assert item.next_attempt_at >= before.replace(tzinfo=timezone.utc)
+    _expected_delay = BACKOFF_SECONDS[0]  # noqa: F841 — kept for documentation
+    assert item.next_attempt_at >= before.replace(tzinfo=UTC)
 
 
 # ---------------------------------------------------------------------------

@@ -209,7 +209,7 @@ class TestBuildAcceptActivity:
         follow_activity = {
             "type": "Follow",
             "id": "https://built.test/activities/follow1",
-            "actor": f"https://built.test/users/bob",
+            "actor": "https://built.test/users/bob",
             "object": ACTOR_ID,
         }
         raw = build_accept_activity(

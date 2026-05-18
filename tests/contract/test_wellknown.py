@@ -114,3 +114,38 @@ async def test_host_meta_returns_200_with_xml_content_type(client):
     assert response.status_code == 200
     ct = response.headers.get("content-type", "")
     assert "xml" in ct
+
+
+# ---------------------------------------------------------------------------
+# Webfinger error paths
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_webfinger_bad_resource_format_returns_400(client):
+    """WebFinger with a malformed resource returns 400."""
+    response = await client.get(
+        "/.well-known/webfinger",
+        params={"resource": "not-a-valid-acct-uri"},
+    )
+    assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_webfinger_unknown_user_returns_404(client):
+    """WebFinger for an unknown local user returns 404."""
+    response = await client.get(
+        "/.well-known/webfinger",
+        params={"resource": "acct:nobody@built.test"},
+    )
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_webfinger_wrong_domain_returns_404(client):
+    """WebFinger for a user on a different domain returns 404."""
+    response = await client.get(
+        "/.well-known/webfinger",
+        params={"resource": "acct:leo@other.example"},
+    )
+    assert response.status_code == 404

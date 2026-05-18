@@ -15,7 +15,6 @@ from built.infrastructure.db.models import ActorORM, FollowORM
 from built.infrastructure.db.repositories.actors import ActorRepository
 from built.infrastructure.federation.signatures import generate_rsa_keypair
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -250,6 +249,4 @@ async def test_alembic_migrations_clean(engine):
         "blocks",
         "defederations",
     }
-    assert expected.issubset(set(tables)), (
-        f"Missing tables: {expected - set(tables)}"
-    )
+    assert expected.issubset(set(tables)), f"Missing tables: {expected - set(tables)}"

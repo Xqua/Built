@@ -4,13 +4,12 @@ All network I/O is mocked via httpx.AsyncClient mocks.
 """
 
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
 
 from built.infrastructure.ipfs.client import KuboClient
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -56,9 +55,7 @@ class TestKuboAdd:
     async def test_add_returns_cid(self) -> None:
         """add() returns the CID from the kubo /api/v0/add response."""
         client, http = _make_client()
-        http.post.return_value = _make_response(
-            json_data={"Hash": "QmTest123", "Size": "42"}
-        )
+        http.post.return_value = _make_response(json_data={"Hash": "QmTest123", "Size": "42"})
 
         cid = await client.add(b"model data", "model.FCStd")
 
@@ -129,9 +126,7 @@ class TestKuboPinLs:
         """pin_ls() returns True when the CID is present in the Keys dict."""
         cid = "QmPINNED"
         client, http = _make_client()
-        http.post.return_value = _make_response(
-            json_data={"Keys": {cid: {"Type": "recursive"}}}
-        )
+        http.post.return_value = _make_response(json_data={"Keys": {cid: {"Type": "recursive"}}})
 
         result = await client.pin_ls(cid)
 
@@ -191,7 +186,6 @@ class TestPinModel:
     async def test_pin_model_creates_orm_and_calls_ipfs(self) -> None:
         """pin_model persists a pin record and triggers ipfs.pin_add."""
         from built.application.models.interactions import ModelInteractionService
-        from built.domain.models.ports import ModelRepositoryPort
 
         pin_instance = MagicMock()
         pin_factory = MagicMock(return_value=pin_instance)
@@ -230,9 +224,7 @@ class TestPinModel:
         from built.application.models.interactions import ModelInteractionService
 
         repo = MagicMock()
-        repo.add_pin = AsyncMock(
-            side_effect=IntegrityError(None, None, Exception("uq_pin"))
-        )
+        repo.add_pin = AsyncMock(side_effect=IntegrityError(None, None, Exception("uq_pin")))
 
         ipfs = MagicMock()
         ipfs.pin_add = AsyncMock()

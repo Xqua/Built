@@ -291,12 +291,8 @@ def app():  # type: ignore[no-untyped-def]
     application.state.delivery_queue = AsyncMock()
     kubo = MagicMock()
     kubo.ipfs_uri.side_effect = lambda cid: f"ipfs://{cid}"
-    kubo.gateway_url_for.side_effect = (
-        lambda cid: f"http://localhost:8080/ipfs/{cid}"
-    )
-    kubo.add = AsyncMock(
-        return_value="bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi"
-    )
+    kubo.gateway_url_for.side_effect = lambda cid: f"http://localhost:8080/ipfs/{cid}"
+    kubo.add = AsyncMock(return_value="bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi")
     kubo.pin_add = AsyncMock()
     application.state.kubo_client = kubo
 

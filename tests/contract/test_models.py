@@ -105,7 +105,10 @@ async def test_create_model_valid_body_returns_201(client):
     """Valid model creation body → 201 with id, format, license fields."""
     response = await client.post(
         "/users/leo/models",
-        data={k: str(v) if not isinstance(v, list) else ",".join(v) for k, v in _VALID_MODEL_BODY.items()},
+        data={
+            k: str(v) if not isinstance(v, list) else ",".join(v)
+            for k, v in _VALID_MODEL_BODY.items()
+        },
     )
     assert response.status_code == 201
     body = response.json()

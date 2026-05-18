@@ -72,6 +72,7 @@ BASE_B = f"http://{DOMAIN_B}"
 # Per-instance SQLite engine helpers
 # ---------------------------------------------------------------------------
 
+
 def _make_sqlite_engine(db_name: str):  # type: ignore[no-untyped-def]
     """Return a fresh async SQLite engine backed by a named in-memory database.
 
@@ -94,12 +95,11 @@ async def _create_tables(engine: Any) -> None:  # type: ignore[no-untyped-def]
     ``postgresql_where`` keyword which SQLite silently ignores at the DDL
     level (no need to strip it).
     """
-    from built.infrastructure.db.base import Base
+    from sqlalchemy import Table
 
     # Ensure all ORM models are registered on Base.metadata.
     import built.infrastructure.db.models  # noqa: F401
-
-    from sqlalchemy import Table
+    from built.infrastructure.db.base import Base
 
     models_table: Table | None = Base.metadata.tables.get("models")
     fts_index = None
@@ -124,6 +124,7 @@ async def _create_tables(engine: Any) -> None:  # type: ignore[no-untyped-def]
 # ---------------------------------------------------------------------------
 # Fake dependency factories shared by both instances
 # ---------------------------------------------------------------------------
+
 
 def _make_session_factory(engine: Any) -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(
@@ -168,6 +169,7 @@ def _make_actor_orm(
 # App factory
 # ---------------------------------------------------------------------------
 
+
 def _create_instance_app(
     *,
     domain: str,
@@ -191,7 +193,7 @@ def _create_instance_app(
     later assignment takes effect automatically.
     """
     from built.interface.api.app import create_app
-    from built.interface.dependencies.actors import get_http_client, get_settings
+    from built.interface.dependencies.actors import get_settings
     from built.interface.dependencies.db import get_db
     from built.interface.dependencies.federation import (
         get_delivery_queue,
@@ -210,11 +212,11 @@ def _create_instance_app(
 
     # We cannot have two Settings singletons, so we patch get_settings to return
     # an object that reports the correct domain for this instance.
-    from built.infrastructure.config import Settings
-
     # Build a settings override by copying the module-level singleton and
     # overriding just the domain-sensitive fields.
     import copy
+
+    from built.infrastructure.config import Settings
 
     instance_settings = copy.copy(Settings())  # type: ignore[call-arg]
     object.__setattr__(instance_settings, "instance_domain", domain)
@@ -228,11 +230,6 @@ def _create_instance_app(
     # so they automatically use the same per-request session as the route's db.
     # This is essential for transactional correctness: all writes within a request
     # must share a session so the route-level commit persists everything.
-
-    from built.infrastructure.db.repositories.actors import ActorRepository
-    from built.infrastructure.db.repositories.inbox import InboxRepository
-    from built.infrastructure.db.repositories.models import ModelRepository
-    from built.infrastructure.db.repositories.moderation import ModerationRepository
 
     # ---- delivery queue (stub — tests deliver manually) ----
 
@@ -317,6 +314,7 @@ def _create_instance_app(
 # Session-scoped two-instance fixture
 # ---------------------------------------------------------------------------
 
+
 @pytest_asyncio.fixture(scope="module")
 async def two_instances() -> AsyncGenerator[dict[str, Any], None]:  # type: ignore[misc]
     """Spin up two isolated FastAPI app instances and yield a dict with:
@@ -391,6 +389,7 @@ async def two_instances() -> AsyncGenerator[dict[str, Any], None]:  # type: igno
 # ---------------------------------------------------------------------------
 # Convenience fixtures
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture(scope="module")
 def client_a(two_instances: dict[str, Any]) -> httpx.AsyncClient:

@@ -3,8 +3,7 @@
 All tests are async and exercise only the cryptographic logic — no network I/O.
 """
 
-import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 
 import pytest
@@ -19,29 +18,30 @@ from built.infrastructure.federation.signatures import (
     verify_request,
 )
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _make_post_headers(host: str = "remote.example") -> dict[str, str]:
     return {
         "Host": host,
         "Content-Type": "application/activity+json",
-        "Date": format_datetime(datetime.now(tz=timezone.utc), usegmt=True),
+        "Date": format_datetime(datetime.now(tz=UTC), usegmt=True),
     }
 
 
 def _make_get_headers(host: str = "remote.example") -> dict[str, str]:
     return {
         "Host": host,
-        "Date": format_datetime(datetime.now(tz=timezone.utc), usegmt=True),
+        "Date": format_datetime(datetime.now(tz=UTC), usegmt=True),
     }
 
 
 # ---------------------------------------------------------------------------
 # 1. Key generation
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_generate_rsa_keypair_returns_pem_strings() -> None:
@@ -71,6 +71,7 @@ async def test_generate_rsa_keypair_public_key_loads() -> None:
 # ---------------------------------------------------------------------------
 # 2. Sign + verify roundtrip (POST)
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_sign_verify_post_roundtrip() -> None:
@@ -102,6 +103,7 @@ async def test_sign_verify_post_roundtrip() -> None:
 # ---------------------------------------------------------------------------
 # 3. Modified body fails verification
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_modified_body_fails_verification() -> None:
@@ -138,6 +140,7 @@ async def test_modified_body_fails_verification() -> None:
 # 4. Wrong key fails verification
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_wrong_key_fails_verification() -> None:
     private_pem, _ = generate_rsa_keypair()
@@ -170,23 +173,24 @@ async def test_wrong_key_fails_verification() -> None:
 # 5. Date header validation
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_validate_date_header_fresh_date_passes() -> None:
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
     date_str = format_datetime(now, usegmt=True)
     assert validate_date_header(date_str) is True
 
 
 @pytest.mark.asyncio
 async def test_validate_date_header_six_minutes_old_fails() -> None:
-    old = datetime.now(tz=timezone.utc) - timedelta(seconds=360)
+    old = datetime.now(tz=UTC) - timedelta(seconds=360)
     date_str = format_datetime(old, usegmt=True)
     assert validate_date_header(date_str) is False
 
 
 @pytest.mark.asyncio
 async def test_validate_date_header_future_date_fails() -> None:
-    future = datetime.now(tz=timezone.utc) + timedelta(seconds=360)
+    future = datetime.now(tz=UTC) + timedelta(seconds=360)
     date_str = format_datetime(future, usegmt=True)
     assert validate_date_header(date_str) is False
 
@@ -194,7 +198,7 @@ async def test_validate_date_header_future_date_fails() -> None:
 @pytest.mark.asyncio
 async def test_validate_date_header_within_skew_passes() -> None:
     # 4 minutes 59 seconds old — just inside the 5-minute window.
-    slightly_old = datetime.now(tz=timezone.utc) - timedelta(seconds=299)
+    slightly_old = datetime.now(tz=UTC) - timedelta(seconds=299)
     date_str = format_datetime(slightly_old, usegmt=True)
     assert validate_date_header(date_str) is True
 
@@ -208,6 +212,7 @@ async def test_validate_date_header_malformed_returns_false() -> None:
 # ---------------------------------------------------------------------------
 # 6. Digest roundtrip
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_compute_and_verify_digest_roundtrip() -> None:
@@ -228,6 +233,7 @@ async def test_compute_digest_empty_body() -> None:
 # ---------------------------------------------------------------------------
 # 7. Tampered digest fails
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_tampered_digest_fails() -> None:
