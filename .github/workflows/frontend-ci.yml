@@ -20,6 +20,8 @@ jobs:
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
       - run: npm run build
         env:
           NEXT_PUBLIC_BUILT_API_URL: http://localhost:8001
@@ -27,9 +29,24 @@ jobs:
           NEXTAUTH_SECRET: ci-nextauth-secret-for-build-only
           AUTH_SECRET: ci-nextauth-secret-for-build-only
       - run: npm test
-      - name: Run E2E (smoke only)
-        run: npx playwright test tests/e2e/01-land.spec.ts --reporter=line
-        continue-on-error: true
+      - name: Start production server
+        run: npm run start &
+        env:
+          NEXT_PUBLIC_BUILT_API_URL: http://localhost:8001
+          NEXT_PUBLIC_INSTANCE_DOMAIN: built.test
+          NEXTAUTH_SECRET: ci-nextauth-secret-for-build-only
+          AUTH_SECRET: ci-nextauth-secret-for-build-only
+      - name: Wait for server to be ready
+        run: timeout 30 bash -c 'until curl -sf http://localhost:3000 > /dev/null; do sleep 1; done'
+      - name: Run E2E + accessibility tests
+        run: >
+          npx playwright test
+          tests/e2e/01-land.spec.ts
+          tests/e2e/02-browse.spec.ts
+          tests/e2e/05-share.spec.ts
+          tests/e2e/08-federation.spec.ts
+          --reporter=line
+          --project=chromium
         env:
           PLAYWRIGHT_BASE_URL: http://localhost:3000
           NEXT_PUBLIC_BUILT_API_URL: http://localhost:8001

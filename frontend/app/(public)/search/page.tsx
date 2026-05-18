@@ -18,7 +18,9 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
   const { q } = await searchParams
   return {
     title: q ? `"${q}" — Search — Built` : 'Search — Built',
-    robots: q ? undefined : { index: false, follow: true },
+    // Allow indexing of the empty search page (it's the main search entry point).
+    // Individual result pages with query strings are indexed by default.
+    robots: undefined,
   }
 }
 

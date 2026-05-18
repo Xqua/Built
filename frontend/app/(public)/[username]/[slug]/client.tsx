@@ -3,12 +3,19 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import dynamic from 'next/dynamic'
 import { useModel } from '@/lib/queries/models'
 import { useActor } from '@/lib/queries/actors'
 import { CardModelDetailHeader } from '@/components/cards/models/detail-header'
 import { CardModelSummarySkeleton } from '@/components/cards/models/summary'
-import { DialogModelBuilt } from '@/components/dialogs/models/built'
 import { ButtonModelPin } from '@/components/buttons/models/pin'
+
+// Lazy-load the "I built this" dialog — it includes react-hook-form + zod (~73 KB gz).
+// It is only opened on explicit user interaction, so it is never part of the initial JS.
+const DialogModelBuilt = dynamic(
+  () => import('@/components/dialogs/models/built').then((m) => ({ default: m.DialogModelBuilt })),
+  { ssr: false },
+)
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'

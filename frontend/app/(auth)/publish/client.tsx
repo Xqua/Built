@@ -4,8 +4,18 @@
 import { useCallback, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { UploadIcon } from 'lucide-react'
-import { FormModelPublish } from '@/components/forms/models/publish'
+import dynamic from 'next/dynamic'
+import { Skeleton } from '@/components/ui/skeleton'
 import { usePublishModel } from '@/lib/queries/models'
+
+// Lazy-load the publish form (pulls in react-hook-form + zod resolver, ~73 KB gz).
+// It only renders after a file has been selected, so it is never part of the initial JS.
+const FormModelPublish = dynamic(
+  () => import('@/components/forms/models/publish').then((m) => ({ default: m.FormModelPublish })),
+  {
+    loading: () => <Skeleton className="h-64 w-full rounded-xl" />,
+  },
+)
 import { ROUTES } from '@/lib/constants'
 import { copy } from '@/lib/copy'
 import { cn } from '@/lib/utils'

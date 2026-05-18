@@ -3,6 +3,7 @@
 
 import NextAuth from 'next-auth'
 import GitHub from 'next-auth/providers/github'
+import Credentials from 'next-auth/providers/credentials'
 import { signup, login } from '@built/client'
 
 // NOTE: @built/client is imported here, not in lib/sdk.ts, because this
@@ -18,9 +19,38 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       clientId: process.env.AUTH_GITHUB_ID ?? process.env.GITHUB_CLIENT_ID ?? '',
       clientSecret: process.env.AUTH_GITHUB_SECRET ?? process.env.GITHUB_CLIENT_SECRET ?? '',
     }),
+    Credentials({
+      credentials: {
+        username: { label: 'Username', type: 'text' },
+        password: { label: 'Password', type: 'password' },
+      },
+      async authorize(credentials) {
+        if (!credentials?.username || !credentials?.password) return null
+        try {
+          const result = await login(builtApiUrl, {
+            username: credentials.username as string,
+            password: credentials.password as string,
+          })
+          if (result?.data?.access_token) {
+            return {
+              id: result.data.actor_id,
+              name: credentials.username as string,
+              builtToken: result.data.access_token,
+              builtUsername: credentials.username as string,
+            }
+          }
+          return null
+        } catch {
+          return null
+        }
+      },
+    }),
   ],
   callbacks: {
     async signIn({ user, account, profile }) {
+      // Credentials provider sets builtToken in authorize(); just allow it through.
+      if (account?.provider === 'credentials') return true
+
       if (account?.provider !== 'github') return false
 
       // GitHub's profile has `login` (the username) — cast through unknown to satisfy TS
