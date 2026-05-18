@@ -55,32 +55,38 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
       // GitHub's profile has `login` (the username) — cast through unknown to satisfy TS
       const githubProfile = profile as unknown as { login?: string }
-      const username = githubProfile.login ?? user.email?.split('@')[0] ?? `user_${account.providerAccountId}`
+      const rawLogin = githubProfile.login ?? user.email?.split('@')[0] ?? `user_${account.providerAccountId}`
+
+      // Backend requires [a-z0-9][a-z0-9_-]*[a-z0-9], 2-30 chars.
+      // Lowercase and replace any disallowed chars (GitHub allows only alphanumerics + hyphens).
+      const username = rawLogin
+        .toLowerCase()
+        .replace(/[^a-z0-9-]/g, '-')   // replace disallowed chars with hyphen
+        .replace(/^-+|-+$/g, '')        // strip leading/trailing hyphens
+        .slice(0, 30)                   // max 30 chars
+        || `u${account.providerAccountId.slice(0, 8)}` // fallback if all chars stripped
+
       const displayName = user.name ?? username
 
-      // Deterministic password derived only from the GitHub provider ID.
-      // Using a fixed suffix (not the app secret) means the password stays stable
-      // even if AUTH_SECRET is rotated. GitHub already authenticated the user —
-      // the Built backend password is just a slot-filler never known to the user.
+      // Deterministic password from GitHub provider ID only — stable across secret rotations.
       const password = `gh_${account.providerAccountId}_builtsocial_v1`
 
       // Try login first (returning user). If that fails, sign them up.
       try {
         const result = await login(builtApiUrl, { username, password })
         if (result.data?.access_token) {
-          // user.builtToken / builtUsername are declared in types/next-auth.d.ts
           user.builtToken = result.data.access_token
           user.builtUsername = username
           return true
         }
-      } catch {
-        // login failed — fall through to signup
+      } catch (e) {
+        console.log('[auth] login attempt failed, trying signup:', String(e))
       }
 
       try {
         const result = await signup(builtApiUrl, {
           username,
-          display_name: displayName ?? username,
+          display_name: displayName,
           password,
         })
         if (result.data?.access_token) {
@@ -88,8 +94,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           user.builtUsername = username
           return true
         }
-      } catch {
-        // signup also failed — deny sign in
+        console.error('[auth] signup returned no token:', result)
+      } catch (e) {
+        console.error('[auth] signup failed:', String(e))
       }
 
       return false

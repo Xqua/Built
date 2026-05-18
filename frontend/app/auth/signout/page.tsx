@@ -29,7 +29,7 @@ export default function SignOutPage() {
           </Button>
         </form>
 
-        <Button variant="ghost" render={<Link href={ROUTES.home} />}>
+        <Button variant="ghost" nativeButton={false} render={<Link href={ROUTES.home} />}>
           Cancel
         </Button>
       </div>
