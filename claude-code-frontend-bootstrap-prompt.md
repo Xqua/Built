@@ -4,10 +4,10 @@ You are building the **Built frontend** — the Next.js application that gives m
 
 Read these documents first, in this order, before doing anything:
 
-1. `docs/built-philosophy-and-design.md` — why this exists, the principles
-2. `docs/maker-commons-spec-v0.md` — the protocol spec
+1. `backend/docs/built-philosophy-and-design.md` — why this exists, the principles
+2. `backend/docs/maker-commons-spec-v0.md` — the protocol spec
 3. `backend/playbook/` — every backend architectural decision, especially `04-api-design.md` and `10-openapi-and-sdk.md`
-4. `sdk/typescript/README.md` — how to consume the SDK
+4. `backend/sdk/typescript/README.md` — how to consume the SDK
 5. The committed `backend/openapi.json` — the contract you're coding against
 
 If any of these are missing, stop and ask me before proceeding.
@@ -128,7 +128,13 @@ Quality gate: a stranger can land on the homepage, understand what Built is, sig
 
 ## SDK consumption pattern (lock this in playbook 05)
 
-The SDK is generated from `backend/openapi.json`. Every breaking backend change bumps the SDK semver. The frontend pins to a specific SDK version and upgrades deliberately.
+The SDK lives at `backend/sdk/typescript/` and is consumed as a local package. Add it to `frontend/package.json` as:
+
+```json
+"@built/client": "file:../backend/sdk/typescript"
+```
+
+Every breaking backend change bumps the SDK semver. The frontend pins to a specific SDK version and upgrades deliberately. When the repos are eventually split into separate git repos, this becomes a versioned npm package — the import path in the frontend doesn't change.
 
 - Server components call SDK methods directly with the user's session token
 - Client components use Tanstack Query hooks that wrap SDK methods
