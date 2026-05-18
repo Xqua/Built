@@ -15,7 +15,8 @@
     "generate": "openapi-typescript ../../openapi.json -o src/generated/schema.d.ts",
     "build": "tsc",
     "test": "node --test dist/test/smoke.test.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "demo": "npx tsx demo.ts"
   },
   "dependencies": {
     "openapi-fetch": "^0.17.0"
@@ -23,6 +24,7 @@
   "devDependencies": {
     "@types/node": "^25.8.0",
     "openapi-typescript": "^7.13.0",
+    "tsx": "^4.22.1",
     "typescript": "^5.7.0"
   }
 }

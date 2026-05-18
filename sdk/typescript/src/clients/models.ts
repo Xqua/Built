@@ -133,7 +133,10 @@ export async function publishVersion(
     bodySerializer: (body) => {
       const b = body as Body_create_model_version;
       const fd = new FormData();
-      fd.append('body', JSON.stringify(b.body));
+      // Server expects changelog as a flat Form field (not a nested JSON blob).
+      if (b.body?.changelog != null) {
+        fd.append('changelog', b.body.changelog);
+      }
       if (b.file !== null && b.file !== undefined) {
         fd.append('file', b.file as unknown as Blob);
       }
@@ -201,7 +204,18 @@ export async function createRemix(
     bodySerializer: (body) => {
       const b = body as Body_post_remix;
       const fd = new FormData();
-      fd.append('body', JSON.stringify(b.body));
+      // Server expects ModelCreateRequest fields as flat Form fields.
+      const req = b.body as Record<string, unknown>;
+      fd.append('name', String(req.name ?? ''));
+      fd.append('description', String(req.description ?? ''));
+      fd.append('license', String(req.license ?? 'CC-BY-SA-4.0'));
+      fd.append('format', String(req.format ?? 'FCStd'));
+      // tags: array → comma-separated string
+      if (Array.isArray(req.tags)) {
+        fd.append('tags', (req.tags as string[]).join(','));
+      } else if (req.tags != null) {
+        fd.append('tags', String(req.tags));
+      }
       if (b.file !== null && b.file !== undefined) {
         fd.append('file', b.file as unknown as Blob);
       }

@@ -18,7 +18,6 @@ from built.interface.schemas.activities import BuiltActivity, BuiltRequest
 from built.interface.schemas.base import AP_CONTEXT, OrderedCollection
 from built.interface.schemas.models import (
     ModelCreateRequest,
-    ModelVersionCreateRequest,
     ModelVersionREST,
 )
 
@@ -364,12 +363,12 @@ async def create_model(  # noqa: PLR0913
 async def create_model_version(
     username: str,
     model_slug: str,
-    body: ModelVersionCreateRequest,
     publish_svc: ModelPublishServiceDep,
     actor_repo: ActorRepoDep,
     model_repo: ModelRepoDep,
     db: DatabaseDep,
     current_actor_id: CurrentActorDep,
+    changelog: Annotated[str | None, Form(description="Version changelog")] = None,
     file: Annotated[UploadFile | None, File(description="Model file to upload")] = None,
 ) -> ModelVersionREST:
     base = _base_url()
@@ -401,7 +400,7 @@ async def create_model_version(
             file_content=file_content,
             media_type=media_type_str,
             filename=filename,
-            changelog=body.changelog,
+            changelog=changelog,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -623,14 +622,17 @@ async def post_pin(
 async def post_remix(
     username: str,
     model_slug: str,
-    body: ModelCreateRequest,
-    request: Request,
     remix_svc: RemixServiceDep,
     publish_svc: ModelPublishServiceDep,
     actor_repo: ActorRepoDep,
     model_repo: ModelRepoDep,
     federation_send: FederationSendDep,
     db: DatabaseDep,
+    name: Annotated[str, Form(description="Remix model name")],
+    description: Annotated[str, Form(description="Remix model description")] = "",
+    license: Annotated[str, Form(description="SPDX license identifier")] = "CC-BY-SA-4.0",
+    format: Annotated[str, Form(description="File format")] = "FCStd",
+    tags: Annotated[str, Form(description="Comma-separated tags")] = "",
     file: Annotated[UploadFile | None, File(description="Remix model file")] = None,
 ) -> ModelVersionREST:
     base = _base_url()
@@ -641,6 +643,11 @@ async def post_remix(
     actor_orm = await actor_repo.get_by_id(actor_id)
     if actor_orm is None:
         raise HTTPException(status_code=404, detail=f"Actor '{username}' not found")
+
+    tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else []
+    body = ModelCreateRequest(
+        name=name, description=description, license=license, format=format, tags=tag_list
+    )
 
     file_content: bytes = b""
     media_type_str = "application/octet-stream"
@@ -669,8 +676,8 @@ async def post_remix(
 
     # Emit Create activity to followers after commit.
     try:
-        tags = await model_repo.get_tags(model.id)
-        version_ap = await publish_svc.build_model_version_ap(model, version, tags)
+        model_tags = await model_repo.get_tags(model.id)
+        version_ap = await publish_svc.build_model_version_ap(model, version, model_tags)
         version_ap_dict = version_ap.model_dump(by_alias=True, mode="json")
         activity_id = f"{version.id}#create"
         activity_json = build_create_activity(
