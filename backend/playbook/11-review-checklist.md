@@ -238,6 +238,30 @@ Cite this file as `11-review-checklist.md § <Category> / <Item name>` in findin
 
 ---
 
+## IPFS — Content addressing and pin lifecycle
+
+### IPFS-1: CID stored before pin recorded
+**Check:** Changed code paths that publish a new model version or pin a model for any path that writes a `cid` value to the database before the `kubo.add()` call has returned successfully.
+**Pass:** The CID is obtained from the `kubo.add()` response and only then persisted to the database. A failed `kubo.add()` must not leave a dangling CID row.
+**Severity:** HIGH
+
+### IPFS-2: `ipfs://` URI used as a DB-canonical or HTTP-response URL
+**Check:** Changed files for any string literal `"ipfs://"` stored as a model URL, attachment URL, or any field returned directly in an HTTP response body (outside of a dedicated IPFS URI value object or logging statement).
+**Pass:** No HTTP response body in changed files exposes a raw `ipfs://` URI to clients. All content URLs served over HTTP use the `/ipfs/{cid}` gateway path. Raw CID values are stored separately; the gateway URL is assembled at serialisation time.
+**Severity:** HIGH
+
+### IPFS-3: Model publish without IPFS add
+**Check:** Changed model publish or version publish code paths that write a `ModelVersion` record without calling `kubo.add()` and recording the returned CID.
+**Pass:** Every changed code path that creates a `ModelVersion` calls `kubo.add()` and stores the resulting CID before committing the version record.
+**Severity:** CRITICAL
+
+### IPFS-4: Unpin without tombstone / deletion guard
+**Check:** Changed code that calls `kubo.unpin()` without first verifying that the model version is deleted or retired (i.e. unpinning an active, published version).
+**Pass:** `kubo.unpin()` is only called in changed code when the model version has been marked deleted or when the user has explicitly removed the pin via the `Pin`/`Unpin` activity flow.
+**Severity:** HIGH
+
+---
+
 ## API — OpenAPI / SDK
 
 ### API-1: `openapi.json` drift

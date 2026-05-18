@@ -417,7 +417,7 @@ so `Date` is accurate at the moment of transmission.
 All endpoints below are served at the base URL `https://{instance_domain}`.
 Auth column values:
 - **None** — public, no authentication required
-- **Session** — authenticated user session (JWT / session cookie)
+- **Session** — authenticated user session (JWT bearer token; `Authorization: Bearer <token>`)
 - **HTTP-Sig** — HTTP Signature from a federated actor
 
 ### ActivityPub / Federation Endpoints
@@ -479,8 +479,8 @@ exclusively for both request and response bodies.
 
 | Method | Path | Auth | Description |
 |:---|:---|:---|:---|
-| POST | `/auth/signup` | None | Create a new local account. Body: `{username, email, password}`. Returns session token. |
-| POST | `/auth/login` | None | Authenticate an existing account. Body: `{username_or_email, password}`. Returns session token. |
+| POST | `/auth/signup` | None | Create a new local account. Body: `{username, display_name, password}` (password min 12 chars; `email` optional). Returns `{access_token, token_type: "bearer", actor_id}`. |
+| POST | `/auth/login` | None | Authenticate an existing account. Body: `{username, password}`. Returns `{access_token, token_type: "bearer", actor_id}`. |
 | POST | `/users/{username}/models` | Session | Create a new model. Body: `{name, description, license, format}` plus optional file (multipart). Reserves the slug, sets metadata, publishes v1 if a file is included. Returns the new Model object. If no file is included, returns a draft state (no AP activity emitted until first file is published). |
 | POST | `/users/{username}/{model-slug}/versions` | Session | Publish a new version of an existing model. The model slug must already exist. Multipart body: file + optional updated metadata. Increments the version number, adds to IPFS, emits `Update` activity to followers and pinners. |
 | POST | `/users/{username}/{model-slug}/built` | Session | Submit a Built activity (physical realization). Body: optional photo, material, machine, notes. Federates to the model author's followers and the builder's followers. |

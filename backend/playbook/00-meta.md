@@ -21,7 +21,7 @@ When returning results, every sub-agent summary must include:
 - **Deviations** — anything that departs from a playbook section, with the reason. If you deviated, say so explicitly.
 - **Open questions** — anything that should be resolved before the next round or that should become a backlog item.
 
-Cite playbook sections by file number and heading when they are the basis for a decision (e.g. "per `05-federation.md § HTTP Signatures`").
+Cite playbook sections by file number and heading when they are the basis for a decision (e.g. "per `04-api-design.md § HTTP Signatures`").
 
 ---
 

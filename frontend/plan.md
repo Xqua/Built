@@ -60,7 +60,7 @@ App Router structure and layering rules:
 - Dependency rule: `app/` → `components/features/` → `components/ui/` → `lib/`; no upward imports
 - No hand-rolled `fetch` anywhere — import `@built/client` only through `lib/sdk.ts`
 - Include the full directory tree
-- Document the env vars: `BUILT_API_URL` (backend base URL, e.g. `http://localhost:8001`), `NEXT_PUBLIC_INSTANCE_DOMAIN` (the AP instance domain shown to users)
+- Document the env vars: `NEXT_PUBLIC_BUILT_API_URL` (backend base URL, e.g. `http://localhost:8001`; must be publicly reachable in production), `NEXT_PUBLIC_INSTANCE_DOMAIN` (the AP instance domain shown to users)
 
 Return: file + summary + any architecture questions.
 
@@ -100,13 +100,15 @@ Exact checklist applied to every frontend code round. Categories:
 Return: file + summary.
 
 ### Task 6: Next.js project scaffold
+**Run `npx create-next-app frontend-app` (or equivalent from the `frontend/` directory) — do NOT manually create the project structure. Use the scaffolded output as the base.**
+
 Create the `frontend/` directory as a working Next.js 15 project:
 - `package.json` with: `next@15`, `react@19`, `typescript`, `tailwindcss@4`, `shadcn-ui`, `@tanstack/react-query`, `"@built/client": "file:../backend/sdk/typescript"`
 - `tsconfig.json` — strict mode, path aliases (`@/` → `./src/` or `./`)
 - `next.config.ts` — no special config yet, but document where env vars come from
 - `tailwind.config.ts` — base setup, ready for design tokens
-- `.env.local.example` with `BUILT_API_URL=http://localhost:8001` and `NEXT_PUBLIC_INSTANCE_DOMAIN=a.built.local:8000`
-- `lib/sdk.ts` — creates SDK client from `BUILT_API_URL` env var
+- `.env.local.example` with `NEXT_PUBLIC_BUILT_API_URL=http://localhost:8001` and `NEXT_PUBLIC_INSTANCE_DOMAIN=a.built.local:8000` (in production, `NEXT_PUBLIC_BUILT_API_URL` must be the publicly reachable backend URL)
+- `lib/sdk.ts` — creates SDK client from `NEXT_PUBLIC_BUILT_API_URL` env var
 - `app/layout.tsx` — root layout with Tanstack Query provider, dark mode class
 - `app/page.tsx` — placeholder landing page
 - `app/health/page.tsx` — a server component that calls `getNodeInfo(BUILT_API_URL)` and renders the result; this is the "hello world" that proves the SDK is wired
@@ -129,16 +131,16 @@ Read all five playbook files and the scaffold. Cross-check: do the layers in 01 
 
 ---
 
-## Open questions — need answers before or during Phase 1
+## Open questions — resolved
 
-| # | Question | Blocks | My current lean |
+| # | Question | Blocks | Resolution |
 |---|---|---|---|
-| 1 | **Auth provider** | Phase 3 | The bootstrap prompt says "GitHub OAuth primary" but the backend only has email/password. GitHub OAuth needs either a backend OAuth endpoint or a frontend NextAuth.js integration that exchanges a GitHub token for a Built JWT. Which approach? My lean: NextAuth.js in the frontend with a custom provider that calls `POST /auth/signup` on first login. Needs a backend `/auth/github` endpoint eventually. |
-| 2 | **`BUILT_API_URL` in server components** | Phase 1 skeleton | Server components run on the Next.js server and call the backend directly. In Docker, this is `http://api-a:8000` (internal). For local dev, it's `http://localhost:8001`. These are different from what the browser sees. We need two env vars: `BUILT_API_URL` (server-side internal URL) and `NEXT_PUBLIC_BUILT_API_URL` (client-side public URL for any client-side SDK calls). Or we proxy all API calls through Next.js route handlers. My lean: two env vars, document clearly. |
-| 3 | **occt-import-js availability** | Phase 3 | The spec assumes this exists on npm. Verify: `npm info occt-import-js` — is it published, maintained, what's the bundle size? If it's large (>500KB), the 150KB initial JS budget requires strict lazy-loading. |
-| 4 | **`frontend/` structure** | Phase 1 scaffold | Use `src/` subdirectory (`frontend/src/app/`) or flat (`frontend/app/`)? Next.js supports both. My lean: flat (no `src/`) — simpler, less nesting. |
-| 5 | **Tailwind 4 vs 3** | Phase 1 scaffold | Tailwind 4 is out (uses CSS-first config, no `tailwind.config.js`). shadcn/ui has experimental Tailwind 4 support. The bootstrap prompt says "Tailwind 4" — confirm this before scaffolding. |
-| 6 | **Image strategy for model thumbnails** | Phase 2 | Thumbnails are IPFS CIDs served via `/ipfs/{cid}` on the backend. `next/image` can optimize them but needs `remotePatterns` in `next.config.ts` to allow the backend domain. Also: backend serves them via kubo proxy — is this fast enough or do we need a CDN? |
+| 1 | **Auth provider** | Phase 3 | **Resolved.** Email/password only for v0.1. No GitHub OAuth. Backend's `POST /auth/signup` + `POST /auth/login` are sufficient. No NextAuth.js needed in Phase 1. |
+| 2 | **API URL env var** | Phase 1 skeleton | **Resolved.** Single `NEXT_PUBLIC_BUILT_API_URL=http://localhost:8001`. Used in both server components and client components. No duplication, no proxy. In production this must be the publicly reachable backend URL. |
+| 3 | **occt-import-js availability** | Phase 3 | **Resolved.** Verify `npm info occt-import-js` before Phase 3 starts. Not blocking Phase 1. |
+| 4 | **`frontend/` structure** | Phase 1 scaffold | **Resolved.** Use `npx create-next-app` default output — whatever it produces (likely flat `app/` without `src/`). The scaffold MUST be created with `npx create-next-app`, not manually. See Task 6. |
+| 5 | **Tailwind version** | Phase 1 scaffold | **Resolved.** Tailwind v4 + shadcn experimental Tailwind v4 support. Confirm compatibility with `npx create-next-app` output before scaffolding. |
+| 6 | **Image strategy for model thumbnails** | Phase 2 | **Resolved.** `next/image` with `remotePatterns` allowing the backend domain. No CDN. Must work purely from backend IPFS proxy `/ipfs/{cid}`. |
 
 ---
 
