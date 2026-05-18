@@ -1,11 +1,23 @@
-import Link from "next/link"
-import { SearchIcon } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { NavMobile } from "@/components/layouts/nav-mobile"
-import { ROUTES } from "@/lib/constants"
-import { copy } from "@/lib/copy"
+// Nav — server component.
+// Reads the NextAuth session server-side and passes auth state to NavActions (client).
+// Search form and logo are static; no client JS needed for them.
 
-export function Nav() {
+import Link from 'next/link'
+import { SearchIcon } from 'lucide-react'
+import { NavMobile } from '@/components/layouts/nav-mobile'
+import { NavActions } from '@/components/layouts/nav-actions'
+import { ROUTES } from '@/lib/constants'
+import { copy } from '@/lib/copy'
+import { auth } from '@/auth'
+
+export async function Nav() {
+  const session = await auth()
+  // session.builtUsername is declared in types/next-auth.d.ts
+  const isSignedIn = !!session?.user
+  const username = session?.builtUsername ?? session?.user?.name ?? undefined
+  const avatarUrl = session?.user?.image ?? undefined
+  const displayName = session?.user?.name ?? undefined
+
   return (
     <header className="sticky top-0 z-40 h-16 border-b border-border bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/80">
       <div className="mx-auto flex h-full max-w-7xl items-center gap-4 px-4 sm:px-6 lg:px-8">
@@ -37,25 +49,16 @@ export function Nav() {
         {/* Spacer */}
         <div className="flex-1 md:hidden" />
 
-        {/* Desktop actions */}
-        <div className="hidden md:flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            render={<Link href="/auth/signin" />}
-          >
-            {copy.nav.signIn}
-          </Button>
-          <Button
-            size="sm"
-            render={<Link href={ROUTES.publish} />}
-          >
-            {copy.nav.publish}
-          </Button>
-        </div>
+        {/* Desktop actions — auth-aware client component */}
+        <NavActions
+          isSignedIn={isSignedIn}
+          username={username}
+          avatarUrl={avatarUrl}
+          displayName={displayName}
+        />
 
         {/* Mobile hamburger */}
-        <NavMobile />
+        <NavMobile isSignedIn={isSignedIn} username={username} />
       </div>
     </header>
   )

@@ -18,6 +18,7 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
   const { q } = await searchParams
   return {
     title: q ? `"${q}" — Search — Built` : 'Search — Built',
+    robots: q ? undefined : { index: false, follow: true },
   }
 }
 

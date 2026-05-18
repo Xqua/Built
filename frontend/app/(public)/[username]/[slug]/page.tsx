@@ -25,9 +25,15 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     return {
       title: `${name} — Built`,
       description: description || undefined,
-      openGraph: thumbnailUrl
-        ? { images: [{ url: thumbnailUrl }] }
-        : undefined,
+      openGraph: {
+        title: `${name} — Built`,
+        description: description || undefined,
+        type: 'article',
+        images: thumbnailUrl ? [{ url: thumbnailUrl }] : [],
+      },
+      twitter: {
+        card: 'summary_large_image',
+      },
     }
   } catch {
     return { title: 'Model — Built' }
@@ -55,12 +61,37 @@ export default async function ModelDetailPage({ params }: PageProps) {
     // Backend unreachable at build time — client will refetch
   }
 
+  // JSON-LD structured data
+  const model = initialModel as Record<string, unknown> | null
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': '3DModel',
+    name: model?.name ?? slug,
+    description: model?.description ?? undefined,
+    license: model?.license
+      ? `https://spdx.org/licenses/${model.license}.html`
+      : undefined,
+    creator: {
+      '@type': 'Person',
+      name: model?.author ?? username,
+    },
+    encodingFormat: 'model/x-freecad',
+    contentUrl: model?.file_url ?? undefined,
+    thumbnailUrl: model?.thumbnail_url ?? undefined,
+  }
+
   return (
-    <ModelDetailClient
-      username={username}
-      slug={slug}
-      initialModel={initialModel}
-      initialActor={initialActor}
-    />
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
+      <ModelDetailClient
+        username={username}
+        slug={slug}
+        initialModel={initialModel}
+        initialActor={initialActor}
+      />
+    </>
   )
 }

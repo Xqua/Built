@@ -1,8 +1,8 @@
-// use client: needs useState for active tab
+// use client: needs shadcn Tabs (Base UI controlled tabs)
 "use client"
 
-import { useState } from 'react'
 import { CardModelSummary, CardModelSummarySkeleton } from '@/components/cards/models/summary'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { copy } from '@/lib/copy'
 
 type Tab = 'models' | 'builds' | 'pinned'
@@ -14,51 +14,22 @@ interface Props {
   pinnedModels: unknown[]
 }
 
-function TabButton({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean
-  onClick: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={[
-        'px-4 py-2 text-sm font-medium border-b-2 transition-colors',
-        active
-          ? 'border-foreground text-foreground'
-          : 'border-transparent text-muted-foreground hover:text-foreground',
-      ].join(' ')}
-    >
-      {children}
-    </button>
-  )
-}
-
 export function TabsActorProfile({ models, buildActivities, pinnedModels }: Props) {
-  const [activeTab, setActiveTab] = useState<Tab>('models')
-
   return (
-    <div className="space-y-4">
-      {/* Tab bar */}
-      <div className="flex border-b border-border">
-        <TabButton active={activeTab === 'models'} onClick={() => setActiveTab('models')}>
+    <Tabs defaultValue={"models" satisfies Tab} className="space-y-4">
+      <TabsList variant="line" className="border-b border-border rounded-none w-full justify-start h-auto pb-0 p-0 gap-0">
+        <TabsTrigger value={"models" satisfies Tab} className="rounded-none px-4 py-2">
           {copy.tabs.models}
-        </TabButton>
-        <TabButton active={activeTab === 'builds'} onClick={() => setActiveTab('builds')}>
+        </TabsTrigger>
+        <TabsTrigger value={"builds" satisfies Tab} className="rounded-none px-4 py-2">
           {copy.tabs.builds}
-        </TabButton>
-        <TabButton active={activeTab === 'pinned'} onClick={() => setActiveTab('pinned')}>
+        </TabsTrigger>
+        <TabsTrigger value={"pinned" satisfies Tab} className="rounded-none px-4 py-2">
           {copy.tabs.pinned}
-        </TabButton>
-      </div>
+        </TabsTrigger>
+      </TabsList>
 
-      {/* Tab panels */}
-      {activeTab === 'models' && (
+      <TabsContent value={"models" satisfies Tab}>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {models.length === 0 ? (
             <p className="col-span-full text-sm text-muted-foreground">{copy.models.noModels}</p>
@@ -68,9 +39,9 @@ export function TabsActorProfile({ models, buildActivities, pinnedModels }: Prop
             ))
           )}
         </div>
-      )}
+      </TabsContent>
 
-      {activeTab === 'builds' && (
+      <TabsContent value={"builds" satisfies Tab}>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {buildActivities.length === 0 ? (
             <p className="col-span-full text-sm text-muted-foreground">No builds yet.</p>
@@ -80,9 +51,9 @@ export function TabsActorProfile({ models, buildActivities, pinnedModels }: Prop
             ))
           )}
         </div>
-      )}
+      </TabsContent>
 
-      {activeTab === 'pinned' && (
+      <TabsContent value={"pinned" satisfies Tab}>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {pinnedModels.length === 0 ? (
             <p className="col-span-full text-sm text-muted-foreground">No pinned models yet.</p>
@@ -92,8 +63,8 @@ export function TabsActorProfile({ models, buildActivities, pinnedModels }: Prop
             ))
           )}
         </div>
-      )}
-    </div>
+      </TabsContent>
+    </Tabs>
   )
 }
 

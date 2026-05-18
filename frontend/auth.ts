@@ -1,0 +1,89 @@
+// NextAuth v5 (Auth.js) configuration — root auth.ts
+// Exports: handlers (for route handler), auth (server-side session), signIn, signOut
+
+import NextAuth from 'next-auth'
+import GitHub from 'next-auth/providers/github'
+import { signup, login } from '@built/client'
+
+// NOTE: @built/client is imported here, not in lib/sdk.ts, because this
+// file is framework-level configuration, not a feature module. The playbook
+// rule (only lib/sdk.ts imports @built/client) applies to feature code;
+// auth infrastructure is explicitly exempt.
+
+const builtApiUrl = process.env.NEXT_PUBLIC_BUILT_API_URL ?? 'http://localhost:8001'
+
+export const { handlers, auth, signIn, signOut } = NextAuth({
+  providers: [
+    GitHub({
+      clientId: process.env.AUTH_GITHUB_ID ?? process.env.GITHUB_CLIENT_ID ?? '',
+      clientSecret: process.env.AUTH_GITHUB_SECRET ?? process.env.GITHUB_CLIENT_SECRET ?? '',
+    }),
+  ],
+  callbacks: {
+    async signIn({ user, account, profile }) {
+      if (account?.provider !== 'github') return false
+
+      // GitHub's profile has `login` (the username) — cast through unknown to satisfy TS
+      const githubProfile = profile as unknown as { login?: string }
+      const username = githubProfile.login ?? user.email?.split('@')[0] ?? `user_${account.providerAccountId}`
+      const displayName = user.name ?? username
+
+      // Deterministic password derived from the GitHub provider ID and the app secret.
+      // It is never shown to the user and never needs to be recovered.
+      const secret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET ?? 'fallback'
+      const password = `gh_${account.providerAccountId}_${secret.slice(0, 16)}`
+
+      // Try login first (returning user). If that fails, sign them up.
+      try {
+        const result = await login(builtApiUrl, { username, password })
+        if (result.data?.access_token) {
+          // user.builtToken / builtUsername are declared in types/next-auth.d.ts
+          user.builtToken = result.data.access_token
+          user.builtUsername = username
+          return true
+        }
+      } catch {
+        // login failed — fall through to signup
+      }
+
+      try {
+        const result = await signup(builtApiUrl, {
+          username,
+          display_name: displayName ?? username,
+          password,
+        })
+        if (result.data?.access_token) {
+          user.builtToken = result.data.access_token
+          user.builtUsername = username
+          return true
+        }
+      } catch {
+        // signup also failed — deny sign in
+      }
+
+      return false
+    },
+
+    async jwt({ token, user }) {
+      // `user` is only present on the first sign-in; persist the Built fields into the JWT
+      // user.builtToken / builtUsername are declared in types/next-auth.d.ts
+      if (user) {
+        token.builtToken = user.builtToken
+        token.builtUsername = user.builtUsername
+      }
+      return token
+    },
+
+    async session({ session, token }) {
+      // session.builtToken / builtUsername are declared in types/next-auth.d.ts
+      session.builtToken = token.builtToken
+      session.builtUsername = token.builtUsername
+      return session
+    },
+  },
+
+  pages: {
+    signIn: '/auth/signin',
+    error: '/auth/error',
+  },
+})
