@@ -46,7 +46,7 @@ frontend/
 
 ## Phase 1 — Sub-agent task list
 
-Eight tasks. All playbook authoring and scaffolding — no feature pages yet.
+Ten tasks. All playbook authoring and scaffolding — no feature pages yet.
 
 ### Task 1: `playbook/00-meta.md`
 How the frontend playbook works: what it is, how sub-agents use it (read before working, cite in summaries), review process (every code round against `11-review-checklist.md`), how to update it, out-of-scope handling (`backlog.md`). Mirror the backend's 00-meta structure but adapt for a UI project. Return: file + one-paragraph summary.
@@ -99,6 +99,31 @@ Exact checklist applied to every frontend code round. Categories:
 
 Return: file + summary.
 
+### Task 9: `playbook/02-conventions.md`
+Naming conventions, file structure, and constants discipline:
+- **Component naming**: `[PrimitiveSingular][FeaturePascalCase][ActionPascalCase]` — e.g. `CardModelSummary`, `DialogActorFollow`, `FormModelPublish`
+- **Form naming**: `Form[Feature][Action]`
+- **Hook naming**: `use[Action?][Domain][Detail?]` — `useModels`, `useModel(id)`, `usePublishModel`, `usePinModel`
+- **File naming**: kebab-case everywhere
+- **Constants**: `SCREAMING_SNAKE_CASE` for enums, `UPPER_SNAKE_CASE` for config, `ROUTES` object for all named routes
+- **No hardcoded strings in JSX** — always a named constant or i18n key, even in English-only contexts
+- **ROUTES object** for the Built domain: `home`, `actorProfile(username)`, `modelDetail(username, slug)`, `search`, `publish`, `settings`
+- **Copy rules**: use `publish`/`remix`/`build`/`pin`/`actor`/`model`; never `upload`/`vault`/`workspace`/`user`
+
+Return: file + summary.
+
+### Task 10: `playbook/03-testing.md`
+Testing strategy:
+- **Toolchain**: Vitest for unit tests, React Testing Library for component tests, Playwright for E2E
+- **New page** → new Playwright E2E test
+- **New component** → RTL smoke test: renders without crash, key props render correctly
+- **New mutation hook** → test that `invalidateQueries` fires on success
+- **Three-state test for every async component**: loading skeleton renders, empty state renders with CTA, error state renders with retry button
+- **Form tests**: invalid input shows error message; valid submit calls `onSubmit` with correct shape
+- **No testing implementation details** — test behavior and output, not internal state
+
+Return: file + summary.
+
 ### Task 6: Next.js project scaffold
 **Run `npx create-next-app frontend-app` (or equivalent from the `frontend/` directory) — do NOT manually create the project structure. Use the scaffolded output as the base.**
 
@@ -127,7 +152,7 @@ ESLint rule: forbid `fetch(` calls that target the backend domain — all API ca
 Return: CI file + summary.
 
 ### Task 8: Playbook review
-Read all five playbook files and the scaffold. Cross-check: do the layers in 01 match the SDK usage in 05? Does 06 align with the scaffold's actual component structure? Any gaps or contradictions? Return: gap list only.
+Read all seven playbook files and the scaffold. Cross-check: do the layers in 01 match the SDK usage in 05? Does 06 align with the scaffold's actual component structure? Do the naming conventions in 02 match the component structure in 01? Do the testing rules in 03 align with the review checklist in 11? Any gaps or contradictions? Return: gap list only.
 
 ---
 
@@ -146,7 +171,7 @@ Read all five playbook files and the scaffold. Cross-check: do the layers in 01 
 
 ## Phase 1 success criteria
 
-- All 5 playbook files exist: `00-meta.md`, `01-architecture.md`, `05-sdk-usage.md`, `06-server-vs-client.md`, `11-review-checklist.md`
+- All 7 playbook files exist: `00-meta.md`, `01-architecture.md`, `02-conventions.md`, `03-testing.md`, `05-sdk-usage.md`, `06-server-vs-client.md`, `11-review-checklist.md`
 - `npm install` completes without errors (including `@built/client` local package resolution)
 - `npm run dev` starts and serves on port 3000
 - `GET /health` page renders real NodeInfo data from the running backend (proves SDK is wired)
