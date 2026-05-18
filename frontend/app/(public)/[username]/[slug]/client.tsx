@@ -1,16 +1,20 @@
 // use client: needs useState for version selector and onClick handlers
 "use client"
 
+import { useState } from 'react'
 import Link from 'next/link'
 import { useModel } from '@/lib/queries/models'
 import { useActor } from '@/lib/queries/actors'
 import { CardModelDetailHeader } from '@/components/cards/models/detail-header'
 import { CardModelSummarySkeleton } from '@/components/cards/models/summary'
+import { DialogModelBuilt } from '@/components/dialogs/models/built'
+import { ButtonModelPin } from '@/components/buttons/models/pin'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { baseUrl } from '@/lib/sdk'
 import { copy } from '@/lib/copy'
+import { ROUTES } from '@/lib/constants'
 import { ModelViewer } from '@/components/viewer/model-viewer'
 
 interface Props {
@@ -18,6 +22,8 @@ interface Props {
   slug: string
   initialModel: unknown
   initialActor: unknown
+  token: string | undefined
+  builderUsername: string | undefined
 }
 
 function safeStr(v: unknown, fallback = ''): string {
@@ -27,7 +33,9 @@ function safeNum(v: unknown, fallback = 0): number {
   return typeof v === 'number' ? v : fallback
 }
 
-export function ModelDetailClient({ username, slug, initialModel, initialActor }: Props) {
+export function ModelDetailClient({ username, slug, initialModel, initialActor, token, builderUsername }: Props) {
+  const [builtDialogOpen, setBuiltDialogOpen] = useState(false)
+
   const { data: modelData, isLoading: modelLoading } = useModel(username, slug, {
     initialData: initialModel,
   })
@@ -67,6 +75,7 @@ export function ModelDetailClient({ username, slug, initialModel, initialActor }
   const derivedFrom = safeStr(model.derived_from)
   const remixCount = safeNum(model.remix_count ?? model.remixes_count)
   const buildCount = safeNum(model.built_count ?? model.build_count)
+  const pinCount = safeNum(model.pin_count ?? model.pins_count)
 
   const downloadUrl = latestCid ? `${baseUrl}/ipfs/${latestCid}` : null
 
@@ -148,21 +157,48 @@ export function ModelDetailClient({ username, slug, initialModel, initialActor }
 
       <Separator />
 
-      {/* Build count + action */}
-      <section className="flex items-center gap-4">
-        <p className="text-sm text-muted-foreground">
+      {/* Build count + action + pin + remix */}
+      <section className="flex flex-wrap items-center gap-3">
+        <p className="text-sm text-muted-foreground flex-1">
           {copy.models.buildCount(buildCount)}
         </p>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            // TODO Phase 4: authenticated built submission
-          }}
-        >
-          {copy.models.iBuiltThis}
+
+        {token && builderUsername ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setBuiltDialogOpen(true)}
+          >
+            {copy.models.iBuiltThis}
+          </Button>
+        ) : (
+          <Button variant="outline" size="sm" render={<Link href={ROUTES.signin} />}>
+            {copy.models.iBuiltThis}
+          </Button>
+        )}
+
+        <ButtonModelPin
+          authorUsername={username}
+          modelSlug={slug}
+          pinCount={pinCount}
+          token={token}
+        />
+
+        <Button variant="outline" size="sm" render={<Link href={ROUTES.remix(username, slug)} />}>
+          {copy.models.remixButton}
         </Button>
       </section>
+
+      {token && builderUsername && (
+        <DialogModelBuilt
+          modelSlug={slug}
+          authorUsername={username}
+          token={token}
+          builderUsername={builderUsername}
+          open={builtDialogOpen}
+          onOpenChange={setBuiltDialogOpen}
+        />
+      )}
 
       {/* Lineage */}
       {(derivedFrom || remixCount > 0) && (

@@ -3,15 +3,16 @@
 
 import { useActor, useActorOutbox } from '@/lib/queries/actors'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { TabsActorProfile, TabsActorProfileSkeleton } from '@/components/tabs/actors/profile'
+import { ButtonActorFollow } from '@/components/buttons/actors/follow'
 import { copy } from '@/lib/copy'
 
 interface Props {
   username: string
   initialActor: unknown
   initialModels: unknown[]
+  token: string | undefined
 }
 
 function getInitials(name: string): string {
@@ -30,7 +31,7 @@ function extractModelsFromOutbox(outbox: unknown): unknown[] {
   return items as unknown[]
 }
 
-export function ActorProfileClient({ username, initialActor, initialModels }: Props) {
+export function ActorProfileClient({ username, initialActor, initialModels, token }: Props) {
   const { data: actorData, isLoading: actorLoading } = useActor(username, {
     initialData: initialActor,
   })
@@ -75,6 +76,8 @@ export function ActorProfileClient({ username, initialActor, initialModels }: Pr
 
   const followersCount = Number(actor.followers_count ?? 0)
   const followingCount = Number(actor.following_count ?? 0)
+  const actorUrl = String(actor.id ?? actor.url ?? `${process.env.NEXT_PUBLIC_BUILT_API_URL ?? 'http://localhost:8001'}/users/${username}`)
+  const isFollowing = Boolean(actor.is_following ?? false)
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
@@ -99,16 +102,12 @@ export function ActorProfileClient({ username, initialActor, initialModels }: Pr
           </div>
         </div>
 
-        {/* Follow button — Phase 4 */}
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            // TODO Phase 4: authenticated follow
-          }}
-        >
-          {copy.actors.follow}
-        </Button>
+        <ButtonActorFollow
+          targetUsername={username}
+          targetActorUrl={actorUrl}
+          isFollowing={isFollowing}
+          token={token}
+        />
       </div>
 
       <Separator />

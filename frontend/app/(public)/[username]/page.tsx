@@ -3,6 +3,7 @@
 import type { Metadata } from 'next'
 import { getActorJson, getOutbox } from '@built/client'
 import { baseUrl } from '@/lib/sdk'
+import { getSessionToken } from '@/lib/auth'
 import { ActorProfileClient } from './client'
 
 interface PageProps {
@@ -49,6 +50,8 @@ export default async function ActorProfilePage({ params }: PageProps) {
   let initialActor: unknown = null
   let initialModels: unknown[] = []
 
+  const token = await getSessionToken()
+
   try {
     const { data } = await getActorJson(username, baseUrl)
     initialActor = data ?? null
@@ -68,6 +71,7 @@ export default async function ActorProfilePage({ params }: PageProps) {
       username={username}
       initialActor={initialActor}
       initialModels={initialModels}
+      token={token}
     />
   )
 }

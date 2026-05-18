@@ -5,8 +5,14 @@ import {
   searchModels as _searchModels,
   createModel as _createModel,
   getModel as _getModel,
+  getOutbox as _getOutbox,
+  followActor as _followActor,
+  submitBuilt as _submitBuilt,
+  pinModel as _pinModel,
+  createRemix as _createRemix,
+  publishVersion as _publishVersion,
 } from '@built/client'
-import type { SearchOptions } from '@built/client'
+import type { SearchOptions, BuiltActivity } from '@built/client'
 
 // Body_create_model is not re-exported from the @built/client package index.
 // Defined locally to match the generated schema shape.
@@ -34,6 +40,10 @@ export async function getNodeInfo() {
   return _getNodeInfo(baseUrl)
 }
 
+export async function getOutbox(username: string) {
+  return _getOutbox(username, baseUrl)
+}
+
 export async function getModel(username: string, slug: string) {
   return _getModel(baseUrl, username, slug)
 }
@@ -49,3 +59,48 @@ export async function createModel(
 ) {
   return _createModel(baseUrl, username, formData, accessToken)
 }
+
+export async function followActor(
+  actorUsername: string,
+  targetActorUrl: string,
+  accessToken: string,
+) {
+  return _followActor(baseUrl, actorUsername, targetActorUrl, accessToken)
+}
+
+export async function submitBuilt(
+  username: string,
+  slug: string,
+  body: BuiltActivity,
+  accessToken: string,
+) {
+  return _submitBuilt(baseUrl, username, slug, body, accessToken)
+}
+
+export async function pinModel(
+  username: string,
+  slug: string,
+  accessToken: string,
+) {
+  return _pinModel(baseUrl, username, slug, accessToken)
+}
+
+export async function createRemix(
+  username: string,
+  slug: string,
+  formData: Parameters<typeof _createRemix>[3],
+  accessToken: string,
+) {
+  return _createRemix(baseUrl, username, slug, formData, accessToken)
+}
+
+export async function publishVersion(
+  username: string,
+  slug: string,
+  formData: Parameters<typeof _publishVersion>[3],
+  accessToken: string,
+) {
+  return _publishVersion(baseUrl, username, slug, formData, accessToken)
+}
+
+export type { BuiltActivity }

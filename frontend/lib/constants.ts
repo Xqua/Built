@@ -4,10 +4,12 @@ export const ROUTES = {
   // The Next.js route folder is [username] and we strip the leading @ from params if present.
   actorProfile: (username: string) => `/@${username}`,
   modelDetail: (username: string, slug: string) => `/@${username}/${slug}`,
+  remix: (username: string, slug: string) => `/remix/${username}/${slug}`,
   search: '/search',
   publish: '/publish',
   settings: '/settings',
   timeline: '/timeline',
+  signin: '/auth/signin',
 } as const
 
 export const PAGINATION = { defaultPageSize: 20, maxPageSize: 100 } as const

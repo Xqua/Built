@@ -5,6 +5,8 @@
 import type { Metadata } from 'next'
 import { getModel, getActorJson } from '@built/client'
 import { baseUrl } from '@/lib/sdk'
+import { getSessionToken } from '@/lib/auth'
+import { auth } from '@/auth'
 import { ModelDetailClient } from './client'
 
 interface PageProps {
@@ -46,6 +48,10 @@ export default async function ModelDetailPage({ params }: PageProps) {
 
   let initialModel: unknown = null
   let initialActor: unknown = null
+
+  const token = await getSessionToken()
+  const session = await auth()
+  const builderUsername = session?.builtUsername ?? session?.user?.name ?? undefined
 
   try {
     const { data } = await getModel(baseUrl, username, slug)
@@ -91,6 +97,8 @@ export default async function ModelDetailPage({ params }: PageProps) {
         slug={slug}
         initialModel={initialModel}
         initialActor={initialActor}
+        token={token}
+        builderUsername={builderUsername}
       />
     </>
   )

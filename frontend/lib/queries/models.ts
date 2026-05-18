@@ -2,7 +2,8 @@
 "use client"
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getModel, createModel } from '@/lib/sdk'
+import { getModel, createModel, submitBuilt, pinModel, createRemix } from '@/lib/sdk'
+import type { BuiltActivity } from '@/lib/sdk'
 
 export const modelKeys = {
   all: ['models'] as const,
@@ -54,6 +55,96 @@ export function usePublishModel() {
     },
     onSuccess: (_data, { username }) => {
       queryClient.invalidateQueries({ queryKey: modelKeys.byActor(username) })
+    },
+  })
+}
+
+export interface BuiltInput {
+  authorUsername: string
+  modelSlug: string
+  material?: string
+  machine?: string
+  notes?: string
+  token: string
+}
+
+export function useBuiltModel() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ authorUsername, modelSlug, material, machine, notes, token }: BuiltInput) => {
+      // BuiltActivity is the AP envelope — server accepts a simple REST body too.
+      // Cast as BuiltActivity to satisfy the SDK type while passing minimal fields.
+      const body = { material, machine, notes } as unknown as BuiltActivity
+      return submitBuilt(authorUsername, modelSlug, body, token)
+    },
+    onSuccess: (_data, { authorUsername, modelSlug }) => {
+      queryClient.invalidateQueries({ queryKey: modelKeys.detail(authorUsername, modelSlug) })
+      queryClient.invalidateQueries({ queryKey: modelKeys.byActor(authorUsername) })
+    },
+  })
+}
+
+export interface PinInput {
+  authorUsername: string
+  modelSlug: string
+  token: string
+}
+
+export function usePinModel() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ authorUsername, modelSlug, token }: PinInput) =>
+      pinModel(authorUsername, modelSlug, token),
+    onSuccess: (_data, { authorUsername, modelSlug }) => {
+      queryClient.invalidateQueries({ queryKey: modelKeys.detail(authorUsername, modelSlug) })
+    },
+  })
+}
+
+export interface RemixInput {
+  parentUsername: string
+  parentSlug: string
+  file: File
+  name: string
+  description?: string
+  license: string
+  tags?: string
+  builderUsername: string
+  token: string
+}
+
+export function useRemixModel() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      parentUsername,
+      parentSlug,
+      file,
+      name,
+      description,
+      license,
+      tags,
+      builderUsername,
+      token,
+    }: RemixInput) => {
+      return createRemix(
+        parentUsername,
+        parentSlug,
+        {
+          file: file as unknown as string,
+          body: {
+            name,
+            description: description ?? '',
+            license,
+            format: 'FCStd',
+            tags: tags ?? '',
+          },
+        } as Parameters<typeof createRemix>[2],
+        token,
+      )
+    },
+    onSuccess: (_data, { builderUsername }) => {
+      queryClient.invalidateQueries({ queryKey: modelKeys.byActor(builderUsername) })
     },
   })
 }
