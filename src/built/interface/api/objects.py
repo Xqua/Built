@@ -1,9 +1,8 @@
-from datetime import UTC, datetime
-
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
 from built.interface.dependencies.config import settings
+from built.interface.dependencies.db import ModelRepoDep
 from built.interface.schemas.base import AP_CONTEXT
 
 router = APIRouter(prefix="/objects", tags=["objects"])
@@ -45,36 +44,37 @@ def _base_url() -> str:
         },
     },
 )
-async def get_object(object_id: str) -> JSONResponse:
+async def get_object(
+    object_id: str,
+    model_repo: ModelRepoDep,
+) -> JSONResponse:
     base = _base_url()
-    actor_url = f"{base}/users/leo"
-    model_url = f"{base}/users/leo/parametric-bracket"
 
-    # Stub: always returns a mock BuiltActivity object.
-    content = {
-        "@context": AP_CONTEXT,
-        "type": ["Object", "Built"],
-        "id": f"{base}/objects/{object_id}",
-        "actor": actor_url,
-        "to": ["https://www.w3.org/ns/activitystreams#Public"],
-        "cc": [f"{actor_url}/followers"],
-        "published": datetime(2026, 4, 10, 9, 30, 0, tzinfo=UTC).isoformat(),
-        "object": model_url,
-        # inReplyTo + content + attachment + tag required for Mastodon fallback — see api-design §8.
-        "inReplyTo": model_url,
-        "content": "<p>Built the parametric L-bracket in PLA on a Prusa MK4.</p>",
-        "attachment": [
-            {
-                "type": "Image",
-                "mediaType": "image/png",
-                "url": f"{base}/files/placeholder-build-photo.png",
-            },
-        ],
-        "tag": [{"type": "Hashtag", "name": "#built", "href": f"{base}/tags/built"}],
-        "material": "PLA",
-        "machine": "Prusa MK4",
-        "notes": "First successful print at 0.2mm layer height.",
-        "photo": None,
-    }
+    # Look up a Built activity (BuildORM) by its AP object URI.
+    full_id = f"{base}/objects/{object_id}"
+    build = await model_repo.get_build_by_id(full_id)
+    if build is not None:
+        content: dict[str, object] = {
+            "@context": AP_CONTEXT,
+            "type": ["Object", "Built"],
+            "id": full_id,
+            "actor": build.builder_id,
+            "object": build.model_version_id,
+            # FED-3: inReplyTo for Mastodon compatibility.
+            "inReplyTo": build.model_version_id,
+            # FED-3: content fallback.
+            "content": build.notes or f"<p>Built: {build.model_version_id}</p>",
+            # FED-3: attachment and tag required.
+            "attachment": [],
+            "tag": [],
+            "to": ["https://www.w3.org/ns/activitystreams#Public"],
+            "published": build.created_at.isoformat(),
+            "material": build.material,
+            "machine": build.machine,
+            "notes": build.notes,
+        }
+        if build.photo_cid is not None:
+            content["photo"] = f"ipfs://{build.photo_cid}"
+        return JSONResponse(content=content, media_type="application/activity+json")
 
-    return JSONResponse(content=content, media_type="application/activity+json")
+    raise HTTPException(status_code=404, detail=f"Object '{object_id}' not found")

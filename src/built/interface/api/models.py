@@ -14,7 +14,7 @@ from built.interface.dependencies.models import (
     ModelPublishServiceDep,
     RemixServiceDep,
 )
-from built.interface.schemas.activities import BuiltActivity
+from built.interface.schemas.activities import BuiltActivity, BuiltRequest
 from built.interface.schemas.base import AP_CONTEXT, OrderedCollection
 from built.interface.schemas.models import (
     ModelCreateRequest,
@@ -418,7 +418,8 @@ async def create_model_version(
     summary="Submit a Built activity",
     description=(
         "Submit a Built activity recording a physical realisation of a model. "
-        "Body may include a photo, material, machine, and notes. "
+        "Body accepts either a simple REST request (material, machine, notes, photo_cid) "
+        "or a full ActivityPub BuiltActivity envelope. "
         "Federates the activity to the model author's followers and the builder's followers. "
         "Session authentication required."
     ),
@@ -435,7 +436,7 @@ async def create_model_version(
 async def post_built(
     username: str,
     model_slug: str,
-    body: BuiltActivity,
+    body: BuiltRequest | BuiltActivity,
     interaction_svc: ModelInteractionServiceDep,
     actor_repo: ActorRepoDep,
     model_repo: ModelRepoDep,
@@ -457,21 +458,31 @@ async def post_built(
     if version is None:
         raise HTTPException(status_code=404, detail="Model has no published versions")
 
+    # Normalise fields across both request shapes.
     photo_cid: str | None = None
-    if body.photo is not None:
-        # Store the IPFS CID extracted from the photo href if it's an ipfs:// URI.
-        href = body.photo.href
-        if href.startswith("ipfs://"):
-            photo_cid = href.removeprefix("ipfs://")
+    if isinstance(body, BuiltActivity):
+        if body.photo is not None:
+            # Store the IPFS CID extracted from the photo href if it's an ipfs:// URI.
+            href = body.photo.href
+            if href.startswith("ipfs://"):
+                photo_cid = href.removeprefix("ipfs://")
+        material = body.material
+        machine = body.machine
+        notes = body.notes
+    else:
+        photo_cid = body.photo_cid
+        material = body.material
+        machine = body.machine
+        notes = body.notes
 
     try:
         await interaction_svc.record_build(
             builder_id=current_actor_id,
             model_version_id=version.id,
             photo_cid=photo_cid,
-            material=body.material,
-            machine=body.machine,
-            notes=body.notes,
+            material=material,
+            machine=machine,
+            notes=notes,
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -506,9 +517,82 @@ async def post_built(
         **_RESPONSES_401_406,
     },
 )
-async def post_pin(username: str, model_slug: str, request: Request) -> JSONResponse:
+async def post_pin(
+    username: str,
+    model_slug: str,
+    interaction_svc: ModelInteractionServiceDep,
+    actor_repo: ActorRepoDep,
+    model_repo: ModelRepoDep,
+    federation_send: FederationSendDep,
+    db: DatabaseDep,
+    current_actor_id: CurrentActorDep,
+) -> JSONResponse:
+    base = _base_url()
+    actor_id = f"{base}/users/{username}"
+
+    actor = await actor_repo.get_by_id(actor_id)
+    if actor is None:
+        raise HTTPException(status_code=404, detail=f"Actor '{username}' not found")
+
+    model = await model_repo.get_by_author_slug(actor_id, model_slug)
+    if model is None:
+        raise HTTPException(status_code=404, detail=f"Model '{model_slug}' not found")
+
+    version = await model_repo.get_latest_version(model.id)
+    if version is None:
+        raise HTTPException(status_code=404, detail="Model has no published versions")
+
+    import uuid as _uuid  # noqa: PLC0415
+
+    activity_id = f"{base}/activities/pin/{_uuid.uuid4()}"
+    try:
+        await interaction_svc.pin_model(
+            actor_id=current_actor_id,
+            model_version_id=version.id,
+            activity_id=activity_id,
+            ipfs_cid=version.ipfs_cid,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    await db.commit()
+
+    # Emit a Mirror activity to the model author's inbox so they know this instance
+    # holds a replica. Best-effort — failure does not roll back the pin.
+    try:
+        import json as _json  # noqa: PLC0415
+
+        mirror_activity = {
+            "@context": [
+                "https://www.w3.org/ns/activitystreams",
+                f"https://{settings.instance_domain}/ns/v1",
+            ],
+            "type": ["Activity", "Mirror"],
+            "id": f"{base}/activities/mirror/{_uuid.uuid4()}",
+            "actor": current_actor_id,
+            "object": version.id,
+            "cid": version.ipfs_cid,
+            "gateway": f"{settings.kubo_gateway_url}/ipfs/{version.ipfs_cid}",
+            "to": [actor_id],
+        }
+        pinner_orm = await actor_repo.get_by_id(current_actor_id)
+        if pinner_orm is not None and pinner_orm.private_key_pem is not None:
+            author_inbox = actor.inbox_url
+            await federation_send.deliver_to_inbox(
+                session=db,
+                activity_json=_json.dumps(mirror_activity),
+                target_inbox=author_inbox,
+                actor_orm=pinner_orm,
+            )
+            await db.commit()
+    except Exception:
+        logger.exception(
+            "Failed to deliver Mirror activity after pin — pin was saved",
+            model_id=model.id,
+        )
+
     return JSONResponse(
-        content={"status": "accepted"},
+        content={"status": "accepted", "activity_id": activity_id},
         status_code=202,
         media_type="application/json",
     )

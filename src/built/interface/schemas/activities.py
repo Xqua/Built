@@ -95,6 +95,21 @@ class RemixActivity(_ActivityBase):
     object: ModelVersionAP = Field(...)
 
 
+class BuiltRequest(BaseModel):
+    """Simple REST request body for submitting a Built activity.
+
+    Does not require AP envelope fields — the server constructs the activity.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    material: str | None = None
+    machine: str | None = None
+    notes: str | None = None
+    photo_cid: str | None = None
+    """Optional IPFS CID of a build photo. Must be a bare CID (no ipfs:// prefix)."""
+
+
 # Union type for inbox POST parsing — ordered from most-specific to least-specific
 # so Pydantic discriminates correctly via the `type` field.
 InboxActivity = (

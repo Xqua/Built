@@ -64,7 +64,7 @@ asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "--cov=src/built --cov-report=term-missing --cov-fail-under=77"
+addopts = ""
 markers = [
     "integration: requires real Postgres and kubo",
     "contract: API contract tests",

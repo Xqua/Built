@@ -405,11 +405,28 @@ async def get_followers(
         **_RESPONSES_406,
     },
 )
-async def get_following(username: str, request: Request, cfg: SettingsDep) -> JSONResponse:
-    url = f"{cfg.base_url}/users/{username}/following"
-    content = _empty_collection(url)
+async def get_following(
+    username: str,
+    request: Request,
+    cfg: SettingsDep,
+    actor_repo: ActorRepoDep,
+) -> JSONResponse:
+    base = cfg.base_url
+    actor_id = f"{base}/users/{username}"
+    url = f"{actor_id}/following"
     accept_mode: str = request.state.accept_mode
     media_type = "application/activity+json" if accept_mode == "ap" else "application/json"
+
+    following = await actor_repo.get_following(actor_id=actor_id, limit=1000, cursor=None)
+    items = [f.id for f in following]
+    content = OrderedCollection(
+        **{
+            "@context": AP_CONTEXT,
+            "id": url,
+            "totalItems": len(items),
+            "orderedItems": items,
+        }
+    ).model_dump(by_alias=True)
     return JSONResponse(content=content, media_type=media_type)
 
 
@@ -511,11 +528,28 @@ async def follow_actor(
         **_RESPONSES_406,
     },
 )
-async def get_pinned(username: str, request: Request, cfg: SettingsDep) -> JSONResponse:
-    url = f"{cfg.base_url}/users/{username}/pinned"
-    content = _empty_collection(url)
+async def get_pinned(
+    username: str,
+    request: Request,
+    cfg: SettingsDep,
+    model_repo: ModelRepoDep,
+) -> JSONResponse:
+    base = cfg.base_url
+    actor_id = f"{base}/users/{username}"
+    url = f"{actor_id}/pinned"
     accept_mode: str = request.state.accept_mode
     media_type = "application/activity+json" if accept_mode == "ap" else "application/json"
+
+    pins = await model_repo.list_pins_by_actor(actor_id=actor_id)
+    items = [pin.model_version_id for pin in pins]
+    content = OrderedCollection(
+        **{
+            "@context": AP_CONTEXT,
+            "id": url,
+            "totalItems": len(items),
+            "orderedItems": items,
+        }
+    ).model_dump(by_alias=True)
     return JSONResponse(content=content, media_type=media_type)
 
 

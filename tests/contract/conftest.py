@@ -178,6 +178,26 @@ def _make_fake_model_repo():  # type: ignore[no-untyped-def]
     async def _add_build(build):  # type: ignore[no-untyped-def]
         return build
 
+    async def _add_pin(pin):  # type: ignore[no-untyped-def]
+        return pin
+
+    async def _get_build_by_id(build_id: str):  # type: ignore[no-untyped-def]
+        """Return a fake BuildORM for any recognised object URI."""
+        from built.infrastructure.db.models import BuildORM
+
+        now = datetime(2026, 4, 10, 9, 30, 0, tzinfo=UTC)
+        # Return a fake build for any object ID (contract test only needs shape).
+        return BuildORM(
+            id=build_id,
+            builder_id=actor_id,
+            model_version_id=f"{actor_id}/parametric-bracket/v/3",
+            photo_cid=None,
+            material="PLA",
+            machine="Prusa MK4",
+            notes="Test build for contract tests.",
+            created_at=now,
+        )
+
     repo.get_by_author_slug.side_effect = _get_by_author_slug
     repo.search.side_effect = _search
     repo.get_latest_version.side_effect = _get_latest_version
@@ -191,6 +211,10 @@ def _make_fake_model_repo():  # type: ignore[no-untyped-def]
     repo.create_version.side_effect = _create_version
     repo.add_tag = AsyncMock()
     repo.add_build.side_effect = _add_build
+    repo.add_pin.side_effect = _add_pin
+    repo.list_builds_by_actor.return_value = []
+    repo.list_pins_by_actor.return_value = []
+    repo.get_build_by_id.side_effect = _get_build_by_id
     return repo
 
 

@@ -257,3 +257,22 @@ class ModelRepository:
             .limit(limit)
         )
         return list(result.scalars().all())
+
+    async def get_build_by_id(self, build_id: str) -> BuildORM | None:
+        """Return a single BuildORM by its AP activity URI."""
+        result = await self.session.execute(select(BuildORM).where(BuildORM.id == build_id))
+        return result.scalar_one_or_none()
+
+    async def list_pins_by_actor(
+        self,
+        actor_id: str,
+        limit: int = 1000,
+    ) -> list[PinORM]:
+        """Return PinORM rows for an actor, most recent first."""
+        result = await self.session.execute(
+            select(PinORM)
+            .where(PinORM.actor_id == actor_id)
+            .order_by(PinORM.created_at.desc())
+            .limit(limit)
+        )
+        return list(result.scalars().all())

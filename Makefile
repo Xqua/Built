@@ -19,13 +19,13 @@ typecheck:
 	uv run mypy --strict src/built/
 
 test:
-	uv run pytest tests/unit/ tests/contract/ -v
+	uv run pytest tests/unit/ tests/contract/ -v --cov=src/built --cov-report=term-missing --cov-fail-under=77
 
 test-integration:
-	uv run pytest tests/integration/ -m integration -v
+	uv run pytest tests/integration/ -m integration -v --no-cov
 
 test-federation:
-	uv run pytest tests/federation/ -m federation -v
+	uv run pytest tests/federation/ -m federation -v --no-cov
 
 generate-openapi:
 	uv run python scripts/generate_openapi.py

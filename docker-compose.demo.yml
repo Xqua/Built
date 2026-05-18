@@ -31,7 +31,7 @@ services:
   api-a:
     image: built:latest
     environment:
-      INSTANCE_DOMAIN: a.built.local:8001
+      INSTANCE_DOMAIN: a.built.local:8000
       DATABASE_URL: postgresql+asyncpg://built:built@postgres-a/built
       REDIS_URL: redis://redis-a
       KUBO_API_URL: http://kubo-a:5001
@@ -49,7 +49,10 @@ services:
         condition: service_healthy
     entrypoint: ["sh", "-c"]
     command: ["alembic upgrade head && uvicorn built.main:app --host 0.0.0.0 --port 8000"]
-    networks: [demo]
+    networks:
+      demo:
+        aliases:
+          - a.built.local
 
   redis-a:
     image: redis:7-alpine
@@ -92,7 +95,7 @@ services:
   api-b:
     image: built:latest
     environment:
-      INSTANCE_DOMAIN: b.built.local:8002
+      INSTANCE_DOMAIN: b.built.local:8000
       DATABASE_URL: postgresql+asyncpg://built:built@postgres-b/built
       REDIS_URL: redis://redis-b
       KUBO_API_URL: http://kubo-b:5001
@@ -110,7 +113,10 @@ services:
         condition: service_healthy
     entrypoint: ["sh", "-c"]
     command: ["alembic upgrade head && uvicorn built.main:app --host 0.0.0.0 --port 8000"]
-    networks: [demo]
+    networks:
+      demo:
+        aliases:
+          - b.built.local
 
   redis-b:
     image: redis:7-alpine
