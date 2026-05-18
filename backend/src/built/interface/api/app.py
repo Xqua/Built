@@ -1,9 +1,11 @@
+import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from loguru import logger
 from sqlalchemy import text
@@ -148,6 +150,20 @@ def create_app() -> FastAPI:
     app.add_middleware(ContentNegotiationMiddleware)
     app.add_middleware(RequestLoggingMiddleware)
     app.add_middleware(CorrelationMiddleware)
+
+    # CORS — must be outermost so preflight OPTIONS requests are handled before
+    # any other middleware touches them.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[
+            "http://localhost:3000",
+            "http://localhost:3001",
+            os.getenv("FRONTEND_URL", "http://localhost:3000"),
+        ],
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["*"],
+    )
 
     # Global RFC 7807 exception handlers — registered on the app, not individual routers.
     app.add_exception_handler(RequestValidationError, validation_exception_handler)  # type: ignore[arg-type]

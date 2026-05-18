@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     log_level: str = Field(default="INFO")
     page_size_default: int = Field(default=20)
     page_size_max: int = Field(default=100)
+    frontend_url: str | None = Field(default=None)
 
     @property
     def base_url(self) -> str:
