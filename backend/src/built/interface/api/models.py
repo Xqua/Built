@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 from loguru import logger
 
 from built.infrastructure.federation.activities import build_create_activity
+from built.interface.dependencies.actors import SettingsDep
 from built.interface.dependencies.auth import CurrentActorDep
 from built.interface.dependencies.config import settings
 from built.interface.dependencies.db import ActorRepoDep, DatabaseDep, ModelRepoDep
@@ -238,6 +239,56 @@ async def get_model_versions(
     ).model_dump(by_alias=True)
     accept_mode: str = request.state.accept_mode
     return JSONResponse(content=content, media_type=_select_media_type(accept_mode))
+
+
+@router.get(
+    "/{username}/{model_slug}/builds",
+    response_model=None,
+    status_code=200,
+    summary="List builds for a model",
+    tags=["models"],
+)
+async def list_model_builds(
+    username: str,
+    model_slug: str,
+    actor_repo: ActorRepoDep,
+    model_repo: ModelRepoDep,
+    cfg: SettingsDep,
+) -> JSONResponse:
+    base = cfg.base_url
+    actor_id = f"{base}/users/{username}"
+    actor = await actor_repo.get_by_id(actor_id)
+    if actor is None:
+        raise HTTPException(status_code=404, detail=f"Actor '{username}' not found")
+
+    model = await model_repo.get_by_author_slug(actor_id, model_slug)
+    if model is None:
+        raise HTTPException(status_code=404, detail=f"Model '{model_slug}' not found")
+
+    version = await model_repo.get_latest_version(model.id)
+    if version is None:
+        return JSONResponse(content={"builds": [], "total": 0})
+
+    builds = await model_repo.get_builds_for_version(version.id)
+
+    return JSONResponse(
+        content={
+            "total": len(builds),
+            "builds": [
+                {
+                    "id": b.id,
+                    "builder_id": b.builder_id,
+                    "builder_username": b.builder_id.rstrip("/").rsplit("/", 1)[-1],
+                    "material": b.material,
+                    "machine": b.machine,
+                    "notes": b.notes,
+                    "photo_url": f"{base}/ipfs/{b.photo_cid}" if b.photo_cid else None,
+                    "created_at": b.created_at.isoformat(),
+                }
+                for b in builds
+            ],
+        }
+    )
 
 
 @router.post(

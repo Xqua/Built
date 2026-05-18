@@ -2,12 +2,13 @@
 "use client"
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getModel, createModel, submitBuilt, pinModel, createRemix } from '@/lib/sdk'
+import { getModel, getModelBuilds, createModel, submitBuilt, pinModel, createRemix } from '@/lib/sdk'
 import type { BuiltActivity } from '@/lib/sdk'
 
 export const modelKeys = {
   all: ['models'] as const,
   detail: (username: string, slug: string) => ['models', username, slug] as const,
+  builds: (username: string, slug: string) => ['models', username, slug, 'builds'] as const,
   byActor: (username: string) => ['models', 'actor', username] as const,
 }
 
@@ -20,6 +21,13 @@ export function useModel(
     queryKey: modelKeys.detail(username, slug),
     queryFn: () => getModel(username, slug),
     initialData: options?.initialData as ReturnType<typeof useQuery>['data'],
+  })
+}
+
+export function useModelBuilds(username: string, slug: string) {
+  return useQuery({
+    queryKey: modelKeys.builds(username, slug),
+    queryFn: () => getModelBuilds(username, slug),
   })
 }
 

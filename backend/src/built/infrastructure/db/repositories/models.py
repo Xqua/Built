@@ -270,6 +270,16 @@ class ModelRepository:
         result = await self.session.execute(select(BuildORM).where(BuildORM.id == build_id))
         return result.scalar_one_or_none()
 
+    async def get_builds_for_version(self, model_version_id: str) -> list[BuildORM]:
+        """Return BuildORM rows for a model version, most recent first."""
+        result = await self.session.execute(
+            select(BuildORM)
+            .where(BuildORM.model_version_id == model_version_id)
+            .order_by(BuildORM.created_at.desc())
+            .limit(20)
+        )
+        return list(result.scalars().all())
+
     async def list_pins_by_actor(
         self,
         actor_id: str,

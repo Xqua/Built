@@ -5,6 +5,7 @@ import {
   searchModels as _searchModels,
   createModel as _createModel,
   getModel as _getModel,
+  getModelBuilds as _getModelBuilds,
   getOutbox as _getOutbox,
   followActor as _followActor,
   submitBuilt as _submitBuilt,
@@ -46,6 +47,10 @@ export async function getOutbox(username: string) {
 
 export async function getModel(username: string, slug: string) {
   return _getModel(baseUrl, username, slug)
+}
+
+export async function getModelBuilds(username: string, slug: string) {
+  return _getModelBuilds(baseUrl, username, slug)
 }
 
 export async function searchModels(query?: string, options: SearchOptions = {}) {

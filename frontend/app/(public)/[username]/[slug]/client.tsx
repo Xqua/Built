@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import { useModel } from '@/lib/queries/models'
+import { useModel, useModelBuilds } from '@/lib/queries/models'
 import { useActor } from '@/lib/queries/actors'
 import { CardModelDetailHeader } from '@/components/cards/models/detail-header'
 import { CardModelSummarySkeleton } from '@/components/cards/models/summary'
@@ -23,6 +23,8 @@ import { baseUrl } from '@/lib/sdk'
 import { copy } from '@/lib/copy'
 import { ROUTES } from '@/lib/constants'
 import { ModelViewer } from '@/components/viewer/model-viewer'
+import { CardBuildActivity } from '@/components/cards/activity/build'
+import type { BuildItem } from '@/components/cards/activity/build'
 
 interface Props {
   username: string
@@ -47,6 +49,7 @@ export function ModelDetailClient({ username, slug, initialModel, initialActor, 
     initialData: initialModel,
   })
   const { data: actorData } = useActor(username, { initialData: initialActor })
+  const { data: buildsData } = useModelBuilds(username, slug)
 
   const model =
     modelData && typeof modelData === 'object' && 'data' in (modelData as object)
@@ -85,6 +88,10 @@ export function ModelDetailClient({ username, slug, initialModel, initialActor, 
   const pinCount = safeNum(model.pin_count ?? model.pins_count)
 
   const downloadUrl = latestCid ? `${baseUrl}/ipfs/${latestCid}` : null
+
+  const builds = Array.isArray((buildsData as Record<string, unknown> | undefined)?.builds)
+    ? ((buildsData as Record<string, unknown>).builds as BuildItem[])
+    : []
 
   // Parameters — expect an object or array
   const parameters: Array<{ name: string; value: unknown }> = (() => {
@@ -205,6 +212,20 @@ export function ModelDetailClient({ username, slug, initialModel, initialActor, 
           open={builtDialogOpen}
           onOpenChange={setBuiltDialogOpen}
         />
+      )}
+
+      {/* Builds */}
+      {builds.length > 0 && (
+        <section className="mt-8">
+          <h2 className="text-lg font-semibold mb-4">
+            {copy.models.buildCount(builds.length)}
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {builds.map((build, i) => (
+              <CardBuildActivity key={i} build={build} />
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Lineage */}

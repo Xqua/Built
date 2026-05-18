@@ -81,6 +81,23 @@ export async function listModelVersions(
 }
 
 // --------------------------------------------------------------------------
+// GET /users/{username}/{model_slug}/builds
+// --------------------------------------------------------------------------
+export async function getModelBuilds(
+  baseUrl: string,
+  username: string,
+  slug: string,
+) {
+  const client = _makeRawClient({ baseUrl });
+  const { data, error } = await client.GET('/users/{username}/{model_slug}/builds', {
+    params: { path: { username, model_slug: slug } },
+    headers: { Accept: 'application/json' },
+    parseAs: 'json',
+  });
+  return { data: data as Record<string, unknown> | undefined, error };
+}
+
+// --------------------------------------------------------------------------
 // POST /users/{username}/models  (multipart/form-data)
 // --------------------------------------------------------------------------
 export async function createModel(

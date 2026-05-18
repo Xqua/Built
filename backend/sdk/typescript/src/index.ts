@@ -28,6 +28,7 @@ export {
   getModelAP,
   getModelVersion,
   listModelVersions,
+  getModelBuilds,
   createModel,
   publishVersion,
   submitBuilt,
