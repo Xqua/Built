@@ -1,9 +1,9 @@
 export const ROUTES = {
   home: '/',
-  // Actor URLs use /@username pattern for the canonical handle display.
-  // The Next.js route folder is [username] and we strip the leading @ from params if present.
-  actorProfile: (username: string) => `/@${username}`,
-  modelDetail: (username: string, slug: string) => `/@${username}/${slug}`,
+  // Actor URLs use /username (no @ prefix) — @folder syntax conflicts with Next.js parallel routes.
+  // The @ is shown in the UI display but not in the URL path.
+  actorProfile: (username: string) => `/${username.replace(/^@/, '')}`,
+  modelDetail: (username: string, slug: string) => `/${username.replace(/^@/, '')}/${slug}`,
   remix: (username: string, slug: string) => `/remix/${username}/${slug}`,
   search: '/search',
   publish: '/publish',

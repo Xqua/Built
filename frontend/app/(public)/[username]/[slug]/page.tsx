@@ -57,7 +57,7 @@ export default async function ModelDetailPage({ params }: PageProps) {
     const { data } = await getModel(baseUrl, username, slug)
     initialModel = data ?? null
   } catch {
-    // Backend unreachable at build time — client will refetch
+    // Backend unreachable — client will refetch
   }
 
   try {
