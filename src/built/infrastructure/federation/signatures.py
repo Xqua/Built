@@ -85,10 +85,17 @@ async def sign_request(
         result_headers["Digest"] = compute_digest(body_bytes)
         headers_to_sign.append("digest")
 
+    # Ensure Host header is present and matches the target URL netloc.
+    # parsed.netloc includes the port (e.g. "example.com:8000"), matching what the
+    # server sees in the incoming Host header.  parsed.hostname strips the port and
+    # would cause verification failures on non-standard ports.
+    host_value = parsed.netloc
+    result_headers["Host"] = host_value
+
     # Build a lowercased lookup map for header values.
     lowered: dict[str, str] = {k.lower(): v for k, v in result_headers.items()}
     lowered["(request-target)"] = f"{method_lower} {path}"
-    lowered["host"] = parsed.hostname or lowered.get("host", "")
+    lowered["host"] = host_value
 
     signing_string = _build_signing_string(headers_to_sign, lowered)
 

@@ -16,7 +16,10 @@ from built.infrastructure.db.models import (
     BuildORM,
     FollowORM,
     InboxItemORM,
+    MirrorORM,
+    ModelORM,
     ModelVersionORM,
+    PinORM,
 )
 from built.infrastructure.db.repositories.actors import ActorRepository
 from built.infrastructure.db.repositories.inbox import InboxRepository
@@ -460,3 +463,551 @@ async def test_handle_built_skips_unknown_model_version() -> None:
     )
 
     model_repo.add_build.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# 8. _handle_create caches remote model + version
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_handle_create_caches_new_model() -> None:
+    """_handle_create should create ModelORM + ModelVersionORM for a new model."""
+    MODEL_URI = "https://remote.example/users/bob/widget"
+    VERSION_URI = "https://remote.example/users/bob/widget/v/1"
+
+    actor_repo = MagicMock(spec=ActorRepository)
+    actor_repo.get_by_id = AsyncMock(return_value=None)
+    actor_repo.create = AsyncMock(return_value=None)
+
+    captured_models: list[ModelORM] = []
+    captured_versions: list[ModelVersionORM] = []
+
+    async def _create_model(m: ModelORM) -> ModelORM:
+        captured_models.append(m)
+        return m
+
+    async def _create_version(v: ModelVersionORM) -> ModelVersionORM:
+        captured_versions.append(v)
+        return v
+
+    model_repo = MagicMock(spec=ModelRepository)
+    model_repo.get_by_id = AsyncMock(return_value=None)
+    model_repo.create = _create_model
+    model_repo.create_version = _create_version
+
+    inbox_repo = MagicMock(spec=InboxRepository)
+
+    # session.execute used for checking if version already exists
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none = MagicMock(return_value=None)
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=mock_result)
+
+    processor = _make_processor(inbox_repo, actor_repo=actor_repo, model_repo=model_repo)
+
+    activity = {
+        "id": ACTIVITY_ID,
+        "type": "Create",
+        "actor": ACTOR_URI,
+        "object": {
+            "id": VERSION_URI,
+            "type": "Model",
+            "url": MODEL_URI,
+            "attributedTo": ACTOR_URI,
+            "name": "Widget Model",
+            "content": "A great widget",
+            "format": "gguf",
+            "license": "apache-2.0",
+            "mainFile": {
+                "href": "ipfs://QmTestCID",
+                "contentHash": "sha256:abc",
+                "fileSize": 1024,
+                "mediaType": "application/octet-stream",
+            },
+        },
+    }
+
+    await processor._handle_create(session, activity)
+
+    assert len(captured_models) == 1
+    assert captured_models[0].id == MODEL_URI
+    assert captured_models[0].title == "Widget Model"
+    assert captured_models[0].format == "gguf"
+
+    assert len(captured_versions) == 1
+    assert captured_versions[0].id == VERSION_URI
+    assert captured_versions[0].ipfs_cid == "QmTestCID"
+
+
+@pytest.mark.asyncio
+async def test_handle_create_skips_existing_model() -> None:
+    """_handle_create should skip if model is already cached."""
+    MODEL_URI = "https://remote.example/users/bob/widget"
+    VERSION_URI = "https://remote.example/users/bob/widget/v/1"
+
+    actor_repo = MagicMock(spec=ActorRepository)
+    actor_repo.get_by_id = AsyncMock(return_value=None)
+    actor_repo.create = AsyncMock(return_value=None)
+
+    existing_model = MagicMock(spec=ModelORM)
+    existing_model.id = MODEL_URI
+
+    model_repo = MagicMock(spec=ModelRepository)
+    model_repo.get_by_id = AsyncMock(return_value=existing_model)
+    model_repo.create = AsyncMock()
+    model_repo.create_version = AsyncMock()
+
+    inbox_repo = MagicMock(spec=InboxRepository)
+    session = AsyncMock()
+
+    processor = _make_processor(inbox_repo, actor_repo=actor_repo, model_repo=model_repo)
+
+    activity = {
+        "id": ACTIVITY_ID,
+        "type": "Create",
+        "actor": ACTOR_URI,
+        "object": {
+            "id": VERSION_URI,
+            "type": "Model",
+            "url": MODEL_URI,
+            "attributedTo": ACTOR_URI,
+            "name": "Widget Model",
+        },
+    }
+
+    await processor._handle_create(session, activity)
+
+    model_repo.create.assert_not_called()
+    model_repo.create_version.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_handle_create_with_non_dict_object_skips() -> None:
+    """_handle_create should return early if object is not a dict."""
+    model_repo = MagicMock(spec=ModelRepository)
+    model_repo.get_by_id = AsyncMock(return_value=None)
+    model_repo.create = AsyncMock()
+
+    inbox_repo = MagicMock(spec=InboxRepository)
+    session = AsyncMock()
+
+    processor = _make_processor(inbox_repo, model_repo=model_repo)
+
+    activity = {
+        "id": ACTIVITY_ID,
+        "type": "Create",
+        "actor": ACTOR_URI,
+        "object": "https://remote.example/some-object",
+    }
+
+    await processor._handle_create(session, activity)
+
+    model_repo.create.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_handle_create_without_mainfile_uses_defaults() -> None:
+    """_handle_create without mainFile should use default ipfs_cid 'unknown'."""
+    MODEL_URI = "https://remote.example/users/bob/nofile"
+    VERSION_URI = "https://remote.example/users/bob/nofile/v/1"
+
+    actor_repo = MagicMock(spec=ActorRepository)
+    actor_repo.get_by_id = AsyncMock(return_value=None)
+    actor_repo.create = AsyncMock(return_value=None)
+
+    captured_versions: list[ModelVersionORM] = []
+
+    async def _create_version(v: ModelVersionORM) -> ModelVersionORM:
+        captured_versions.append(v)
+        return v
+
+    model_repo = MagicMock(spec=ModelRepository)
+    model_repo.get_by_id = AsyncMock(return_value=None)
+    model_repo.create = AsyncMock(return_value=None)
+    model_repo.create_version = _create_version
+
+    inbox_repo = MagicMock(spec=InboxRepository)
+
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none = MagicMock(return_value=None)
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=mock_result)
+
+    processor = _make_processor(inbox_repo, actor_repo=actor_repo, model_repo=model_repo)
+
+    activity = {
+        "id": ACTIVITY_ID,
+        "type": "Create",
+        "actor": ACTOR_URI,
+        "object": {
+            "id": VERSION_URI,
+            "type": "Model",
+            "url": MODEL_URI,
+            "attributedTo": ACTOR_URI,
+            "name": "No File Model",
+        },
+    }
+
+    await processor._handle_create(session, activity)
+
+    assert len(captured_versions) == 1
+    assert captured_versions[0].ipfs_cid == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_handle_create_slug_extracted_from_v_path() -> None:
+    """Slug should be extracted from the path component before /v/."""
+    MODEL_URI = "https://remote.example/users/bob/my-model"
+    VERSION_URI = "https://remote.example/users/bob/my-model/v/1"
+
+    actor_repo = MagicMock(spec=ActorRepository)
+    actor_repo.get_by_id = AsyncMock(return_value=None)
+    actor_repo.create = AsyncMock(return_value=None)
+
+    captured_models: list[ModelORM] = []
+
+    async def _create_model(m: ModelORM) -> ModelORM:
+        captured_models.append(m)
+        return m
+
+    model_repo = MagicMock(spec=ModelRepository)
+    model_repo.get_by_id = AsyncMock(return_value=None)
+    model_repo.create = _create_model
+    model_repo.create_version = AsyncMock(return_value=None)
+
+    inbox_repo = MagicMock(spec=InboxRepository)
+
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none = MagicMock(return_value=None)
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=mock_result)
+
+    processor = _make_processor(inbox_repo, actor_repo=actor_repo, model_repo=model_repo)
+
+    activity = {
+        "id": ACTIVITY_ID,
+        "type": "Create",
+        "actor": ACTOR_URI,
+        "object": {
+            "id": VERSION_URI,
+            "url": MODEL_URI,
+            "attributedTo": ACTOR_URI,
+        },
+    }
+
+    await processor._handle_create(session, activity)
+
+    assert len(captured_models) == 1
+    assert captured_models[0].slug == "my-model"
+
+
+# ---------------------------------------------------------------------------
+# 9. _handle_pin creates PinORM for locally-owned model version
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_handle_pin_creates_pin_orm() -> None:
+    MODEL_VERSION_URI = "https://built.local/users/alice/bracket/v/1"
+
+    actor_repo = MagicMock(spec=ActorRepository)
+    actor_repo.get_by_id = AsyncMock(return_value=None)
+    actor_repo.create = AsyncMock(return_value=None)
+
+    captured_pins: list[PinORM] = []
+
+    async def _add_pin(pin: PinORM) -> PinORM:
+        captured_pins.append(pin)
+        return pin
+
+    model_repo = MagicMock(spec=ModelRepository)
+    model_repo.add_pin = _add_pin
+
+    inbox_repo = MagicMock(spec=InboxRepository)
+
+    version_orm = MagicMock(spec=ModelVersionORM)
+    version_orm.id = MODEL_VERSION_URI
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none = MagicMock(return_value=version_orm)
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=mock_result)
+
+    processor = _make_processor(inbox_repo, actor_repo=actor_repo, model_repo=model_repo)
+
+    activity = {
+        "id": ACTIVITY_ID,
+        "type": "Pin",
+        "actor": ACTOR_URI,
+        "object": MODEL_VERSION_URI,
+    }
+
+    await processor._handle_pin(session, activity)
+
+    assert len(captured_pins) == 1
+    assert captured_pins[0].actor_id == ACTOR_URI
+    assert captured_pins[0].model_version_id == MODEL_VERSION_URI
+
+
+@pytest.mark.asyncio
+async def test_handle_pin_skips_unknown_version() -> None:
+    model_repo = MagicMock(spec=ModelRepository)
+    model_repo.add_pin = AsyncMock()
+
+    inbox_repo = MagicMock(spec=InboxRepository)
+
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none = MagicMock(return_value=None)
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=mock_result)
+
+    processor = _make_processor(inbox_repo, model_repo=model_repo)
+
+    await processor._handle_pin(
+        session,
+        {
+            "id": ACTIVITY_ID,
+            "type": "Pin",
+            "actor": ACTOR_URI,
+            "object": "https://other.example/v/1",
+        },
+    )
+
+    model_repo.add_pin.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# 10. _handle_mirror creates MirrorORM
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_handle_mirror_creates_mirror_orm() -> None:
+    MODEL_VERSION_URI = "https://built.local/users/alice/bracket/v/1"
+
+    captured_mirrors: list[MirrorORM] = []
+
+    async def _add_mirror(m: MirrorORM) -> MirrorORM:
+        captured_mirrors.append(m)
+        return m
+
+    model_repo = MagicMock(spec=ModelRepository)
+    model_repo.add_mirror = _add_mirror
+
+    inbox_repo = MagicMock(spec=InboxRepository)
+
+    version_orm = MagicMock(spec=ModelVersionORM)
+    version_orm.id = MODEL_VERSION_URI
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none = MagicMock(return_value=version_orm)
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=mock_result)
+
+    processor = _make_processor(inbox_repo, model_repo=model_repo)
+
+    activity = {
+        "id": ACTIVITY_ID,
+        "type": "Mirror",
+        "actor": ACTOR_URI,
+        "object": MODEL_VERSION_URI,
+        "cid": "QmTestMirrorCID",
+        "gateway": "https://mirror.example/ipfs",
+    }
+
+    await processor._handle_mirror(session, activity)
+
+    assert len(captured_mirrors) == 1
+    assert captured_mirrors[0].ipfs_cid == "QmTestMirrorCID"
+    assert captured_mirrors[0].gateway_url == "https://mirror.example/ipfs"
+
+
+@pytest.mark.asyncio
+async def test_handle_mirror_missing_fields_skips() -> None:
+    model_repo = MagicMock(spec=ModelRepository)
+    model_repo.add_mirror = AsyncMock()
+
+    inbox_repo = MagicMock(spec=InboxRepository)
+    session = AsyncMock()
+
+    processor = _make_processor(inbox_repo, model_repo=model_repo)
+
+    # Missing cid and gateway
+    activity = {
+        "id": ACTIVITY_ID,
+        "type": "Mirror",
+        "actor": ACTOR_URI,
+        "object": "https://built.local/users/alice/bracket/v/1",
+    }
+
+    await processor._handle_mirror(session, activity)
+
+    model_repo.add_mirror.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# 11. _dispatch isolates handler exceptions and still marks item
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_dispatch_handler_exception_does_not_propagate() -> None:
+    """If a handler raises, _dispatch should catch it and not re-raise."""
+    inbox_repo = MagicMock(spec=InboxRepository)
+    inbox_repo.mark_processed = AsyncMock()
+
+    actor_repo = MagicMock(spec=ActorRepository)
+    # Make _handle_follow raise by failing on get_by_id
+    actor_repo.get_by_id = AsyncMock(side_effect=RuntimeError("DB exploded"))
+
+    processor = _make_processor(inbox_repo, actor_repo=actor_repo)
+    session = AsyncMock()
+
+    activity = {
+        "id": ACTIVITY_ID,
+        "type": "Follow",
+        "actor": ACTOR_URI,
+        "object": "https://built.local/users/alice",
+    }
+
+    # Should not raise
+    await processor._dispatch(session, activity)
+
+    # mark_processed should NOT be called because handler failed
+    inbox_repo.mark_processed.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_dispatch_unknown_type_calls_handle_unknown() -> None:
+    """Unknown activity type should be handled gracefully."""
+    inbox_repo = MagicMock(spec=InboxRepository)
+    inbox_repo.mark_processed = AsyncMock()
+
+    processor = _make_processor(inbox_repo)
+    session = AsyncMock()
+
+    activity = {
+        "id": ACTIVITY_ID,
+        "type": "SomeUnknownType",
+        "actor": ACTOR_URI,
+    }
+
+    await processor._dispatch(session, activity)
+
+    inbox_repo.mark_processed.assert_called_once_with(ACTIVITY_ID)
+
+
+# ---------------------------------------------------------------------------
+# 12. _handle_undo dispatches to _handle_undo_follow
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_handle_undo_follow_removes_follow() -> None:
+    actor_repo = MagicMock(spec=ActorRepository)
+    actor_repo.remove_follow = AsyncMock()
+
+    inbox_repo = MagicMock(spec=InboxRepository)
+    processor = _make_processor(inbox_repo, actor_repo=actor_repo)
+    session = AsyncMock()
+
+    activity = {
+        "id": ACTIVITY_ID,
+        "type": "Undo",
+        "actor": ACTOR_URI,
+        "object": {
+            "id": "https://remote.example/activities/follow123",
+            "type": "Follow",
+            "actor": ACTOR_URI,
+            "object": "https://built.local/users/alice",
+        },
+    }
+
+    await processor._handle_undo(session, activity)
+
+    actor_repo.remove_follow.assert_called_once_with(ACTOR_URI, "https://built.local/users/alice")
+
+
+@pytest.mark.asyncio
+async def test_handle_undo_non_dict_object_skips() -> None:
+    actor_repo = MagicMock(spec=ActorRepository)
+    actor_repo.remove_follow = AsyncMock()
+
+    inbox_repo = MagicMock(spec=InboxRepository)
+    processor = _make_processor(inbox_repo, actor_repo=actor_repo)
+    session = AsyncMock()
+
+    activity = {
+        "id": ACTIVITY_ID,
+        "type": "Undo",
+        "actor": ACTOR_URI,
+        "object": "https://remote.example/activities/follow123",
+    }
+
+    await processor._handle_undo(session, activity)
+
+    actor_repo.remove_follow.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# 13. _is_valid_https_uri validation edge cases
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_activity_without_valid_id_returns_422() -> None:
+    """Activity with a relative or schemeless id should be rejected as malformed."""
+    inbox_repo = MagicMock(spec=InboxRepository)
+    inbox_repo.get_by_activity_id = AsyncMock(return_value=None)
+    processor = _make_processor(inbox_repo)
+    session = AsyncMock()
+
+    # A relative path (no scheme, no netloc) should fail _is_valid_https_uri.
+    body = json.dumps(
+        {
+            "id": "/activities/1",
+            "type": "Follow",
+            "actor": ACTOR_URI,
+            "object": "https://built.local/users/alice",
+        }
+    ).encode()
+
+    status, msg = await processor.process(
+        session,
+        "POST",
+        "/users/alice/inbox",
+        {"Host": "built.local", "Date": _fresh_date()},
+        body,
+    )
+
+    assert status == 422
+    assert msg == "malformed"
+
+
+@pytest.mark.asyncio
+async def test_activity_with_http_id_is_accepted_in_debug_mode() -> None:
+    """Activity with http:// id is accepted (debug/local federation uses http)."""
+    inbox_repo = MagicMock(spec=InboxRepository)
+    inbox_repo.get_by_activity_id = AsyncMock(return_value=None)
+    processor = _make_processor(inbox_repo)
+    session = AsyncMock()
+
+    # http:// URI should now pass _is_valid_https_uri for local federation support.
+    body = json.dumps(
+        {
+            "id": "http://local.example/activities/1",
+            "type": "Follow",
+            "actor": ACTOR_URI,
+            "object": "https://built.local/users/alice",
+        }
+    ).encode()
+
+    status, msg = await processor.process(
+        session,
+        "POST",
+        "/users/alice/inbox",
+        {"Host": "built.local", "Date": _fresh_date()},
+        body,
+    )
+
+    # Should not be 422 (malformed) — will proceed to sig verification → 401.
+    assert status != 422

@@ -12,7 +12,7 @@ from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from built.infrastructure.db.base import AsyncSessionLocal
+import built.infrastructure.db.base as _db_base
 from built.infrastructure.db.models import DeliveryQueueORM
 from built.infrastructure.federation.signatures import sign_request
 
@@ -172,12 +172,17 @@ class DeliveryQueue:
         logger.info("Federation delivery queue started")
         while True:
             try:
-                if AsyncSessionLocal is None:
+                # Re-read AsyncSessionLocal from the module each iteration:
+                # the module-level import captures None at load time; the engine
+                # is created later during app lifespan.  Reading via the module
+                # reference always gets the live value.
+                session_factory = _db_base.AsyncSessionLocal
+                if session_factory is None:
                     # Engine not yet initialised; wait and retry.
                     await asyncio.sleep(_POLL_INTERVAL_SECONDS)
                     continue
 
-                async with AsyncSessionLocal() as session:
+                async with session_factory() as session:
                     count = await self.process_due(session)
                     await session.commit()
                     if count:

@@ -1,12 +1,16 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
+from loguru import logger
+from pydantic import BaseModel
 
+from built.infrastructure.federation.activities import build_follow_activity
 from built.interface.dependencies.actors import SettingsDep
+from built.interface.dependencies.auth import CurrentActorDep
 from built.interface.dependencies.db import ActorRepoDep, DatabaseDep, ModelRepoDep
-from built.interface.dependencies.federation import InboxHandlerServiceDep
+from built.interface.dependencies.federation import FederationSendDep, InboxHandlerServiceDep
 from built.interface.schemas.activities import BuiltActivity, CreateActivity
 from built.interface.schemas.actors import PersonAP, PersonREST
 from built.interface.schemas.base import AP_CONTEXT, OrderedCollection, OrderedCollectionPage
@@ -358,11 +362,28 @@ async def get_outbox(
         **_RESPONSES_406,
     },
 )
-async def get_followers(username: str, request: Request, cfg: SettingsDep) -> JSONResponse:
-    url = f"{cfg.base_url}/users/{username}/followers"
-    content = _empty_collection(url)
+async def get_followers(
+    username: str,
+    request: Request,
+    cfg: SettingsDep,
+    actor_repo: ActorRepoDep,
+) -> JSONResponse:
+    base = cfg.base_url
+    actor_id = f"{base}/users/{username}"
+    url = f"{actor_id}/followers"
     accept_mode: str = request.state.accept_mode
     media_type = "application/activity+json" if accept_mode == "ap" else "application/json"
+
+    followers = await actor_repo.get_followers(actor_id=actor_id, limit=1000, cursor=None)
+    items = [f.id for f in followers]
+    content = OrderedCollection(
+        **{
+            "@context": AP_CONTEXT,
+            "id": url,
+            "totalItems": len(items),
+            "orderedItems": items,
+        }
+    ).model_dump(by_alias=True)
     return JSONResponse(content=content, media_type=media_type)
 
 
@@ -390,6 +411,83 @@ async def get_following(username: str, request: Request, cfg: SettingsDep) -> JS
     accept_mode: str = request.state.accept_mode
     media_type = "application/activity+json" if accept_mode == "ap" else "application/json"
     return JSONResponse(content=content, media_type=media_type)
+
+
+class FollowRequest(BaseModel):
+    """Request body for the follow endpoint."""
+
+    target_actor_url: str
+    """The AP actor URL of the actor to follow (must be https://)."""
+    target_inbox_url: str | None = None
+    """Optional: override the inbox URL. Defaults to <target_actor_url>/inbox."""
+
+
+@router.post(
+    "/{username}/follow",
+    response_model=None,
+    status_code=202,
+    summary="Follow a remote actor",
+    description=(
+        "Build and enqueue a Follow activity targeting the given remote actor. "
+        "The Follow is signed with the local actor's private key and delivered "
+        "via the federation delivery queue. Session authentication required."
+    ),
+    tags=["actors"],
+    responses={
+        202: {"description": "Follow activity enqueued"},
+        **_RESPONSES_401_406,
+    },
+)
+async def follow_actor(
+    username: str,
+    body: FollowRequest,
+    actor_repo: ActorRepoDep,
+    db: DatabaseDep,
+    cfg: SettingsDep,
+    current_actor_id: CurrentActorDep,
+    federation_send: FederationSendDep,
+) -> JSONResponse:
+    base = cfg.base_url
+    actor_id = f"{base}/users/{username}"
+
+    if current_actor_id != actor_id:
+        raise HTTPException(status_code=403, detail="Cannot follow on behalf of another actor")
+
+    actor_orm = await actor_repo.get_by_id(actor_id)
+    if actor_orm is None:
+        raise HTTPException(status_code=404, detail=f"Actor '{username}' not found")
+
+    target_url = body.target_actor_url
+    target_inbox = body.target_inbox_url or f"{target_url.rstrip('/')}/inbox"
+
+    # Build a unique activity_id for this Follow.
+    import time  # noqa: PLC0415
+
+    ts = int(time.time())
+    activity_id = f"{actor_id}/activities/follow-{ts}"
+
+    activity_json = build_follow_activity(
+        follower_orm=actor_orm,
+        following_url=target_url,
+        activity_id=activity_id,
+    )
+
+    try:
+        await federation_send.deliver_to_inbox(
+            session=db,
+            activity_json=activity_json,
+            target_inbox=target_inbox,
+            actor_orm=actor_orm,
+        )
+        await db.commit()
+    except Exception as exc:
+        logger.exception("Failed to enqueue Follow delivery", target=target_url, error=str(exc))
+        raise HTTPException(status_code=500, detail="Failed to enqueue Follow activity") from exc
+
+    return JSONResponse(
+        content={"status": "accepted", "activity_id": activity_id},
+        status_code=202,
+    )
 
 
 @router.get(

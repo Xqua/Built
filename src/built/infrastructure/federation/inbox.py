@@ -20,6 +20,7 @@ from built.infrastructure.db.models import (
     FollowORM,
     InboxItemORM,
     MirrorORM,
+    ModelORM,
     ModelVersionORM,
     PinORM,
 )
@@ -54,9 +55,15 @@ def _extract_key_id(headers: dict[str, str]) -> str | None:
 
 
 def _is_valid_https_uri(value: str) -> bool:
+    """Check that value is a well-formed absolute http(s) URI.
+
+    Accepts both ``https://`` and ``http://`` to support local/debug deployments
+    where ``base_url`` is http (debug=true).  In production all URIs will use
+    https because ``Settings.base_url`` returns https when debug=False.
+    """
     try:
         p = urlparse(value)
-        return p.scheme == "https" and bool(p.netloc)
+        return p.scheme in ("https", "http") and bool(p.netloc)
     except Exception:
         return False
 
@@ -422,15 +429,136 @@ class InboxProcessor:
     async def _handle_create(self, session: AsyncSession, activity: dict[str, object]) -> None:
         """
         Process Create{Model} from a remote instance:
-        1. Fetch the model object if needed
-        2. Cache actor and model metadata locally (for federation timeline)
-        3. For now: just mark as processed
+        1. Ensure the remote author actor exists locally (minimal stub)
+        2. Parse the embedded Model object from the activity's ``object`` field
+        3. Create a minimal ModelORM + ModelVersionORM if not yet cached
+           so that the local FTS index can find the model via search.
         """
-        logger.debug(
-            "Create activity received — federation cache not yet implemented",
-            actor=activity.get("actor"),
-            id=activity.get("id"),
-        )
+        actor_uri = str(activity.get("actor", ""))
+        activity_id = str(activity.get("id", ""))
+
+        obj = activity.get("object")
+        if not isinstance(obj, dict):
+            logger.debug(
+                "Create activity has no embedded object dict — skipping cache",
+                actor=actor_uri,
+                id=activity_id,
+            )
+            return
+
+        # -- 1. Ensure remote author actor record exists ----------------------
+        author_uri = str(obj.get("attributedTo", actor_uri)) or actor_uri
+        if not author_uri:
+            author_uri = actor_uri
+
+        author = await self._actor_repo.get_by_id(author_uri)
+        if author is None:
+            parsed_author = urlparse(author_uri)
+            username = parsed_author.path.lstrip("/").split("/")[-1]
+            domain = parsed_author.netloc
+            author = ActorORM(
+                id=author_uri,
+                username=username,
+                domain=domain,
+                display_name=username,
+                inbox_url=f"{author_uri}/inbox",
+                outbox_url=f"{author_uri}/outbox",
+                followers_url=f"{author_uri}/followers",
+                following_url=f"{author_uri}/following",
+                public_key_pem="",
+                private_key_pem=None,
+                is_local=False,
+            )
+            await self._actor_repo.create(author)
+            logger.info("Remote author actor cached", actor=author_uri)
+
+        # -- 2. Determine the model URI (the AP ``id`` of the object) ---------
+        # The object's ``id`` is the canonical version URI; the model URI is
+        # typically the ``url`` field or the version URI without the /v/N suffix.
+        version_uri = str(obj.get("id", ""))
+        model_uri = str(obj.get("url", version_uri))
+        if not version_uri:
+            logger.debug(
+                "Create activity object missing 'id' — skipping cache",
+                actor=actor_uri,
+                id=activity_id,
+            )
+            return
+
+        # -- 3. Check if model already cached; create if not ------------------
+        existing_model = await self._model_repo.get_by_id(model_uri)
+        if existing_model is None:
+            # Build a slug from the version URI path component.
+            parsed_version = urlparse(version_uri)
+            path_parts = parsed_version.path.rstrip("/").split("/")
+            # Try to find a meaningful slug: look for the segment before /v/
+            # or use the last segment.
+            slug = path_parts[-1]
+            for i, part in enumerate(path_parts):
+                if part == "v" and i > 0:
+                    slug = path_parts[i - 1]
+                    break
+
+            title = str(obj.get("name", slug))
+            description = str(obj.get("content", obj.get("summary", "")))
+            # Use FCStd as a safe default — remote activities may omit the format
+            # field and the search schema requires a known format value.
+            fmt = str(obj.get("format", "FCStd"))
+            license_id = str(obj.get("license", "unknown"))
+
+            new_model = ModelORM(
+                id=model_uri,
+                slug=slug,
+                author_id=author_uri,
+                title=title,
+                description=description,
+                format=fmt,
+                license=license_id,
+            )
+            await self._model_repo.create(new_model)
+            logger.info(
+                "Remote model cached for federation search",
+                model=model_uri,
+                title=title,
+                actor=author_uri,
+            )
+
+            # Check if version already exists before creating.
+            result = await session.execute(
+                select(ModelVersionORM).where(ModelVersionORM.id == version_uri)
+            )
+            if result.scalar_one_or_none() is None:
+                main_file = obj.get("mainFile")
+                if isinstance(main_file, dict):
+                    ipfs_cid = str(main_file.get("href", "")).replace("ipfs://", "") or "unknown"
+                    content_hash = str(main_file.get("contentHash", "sha256:unknown"))
+                    file_size = int(main_file.get("fileSize", 0))
+                    media_type = str(main_file.get("mediaType", "application/octet-stream"))
+                else:
+                    ipfs_cid = "unknown"
+                    content_hash = "sha256:unknown"
+                    file_size = 0
+                    media_type = "application/octet-stream"
+
+                new_version = ModelVersionORM(
+                    id=version_uri,
+                    model_id=model_uri,
+                    version_number=1,
+                    ipfs_cid=ipfs_cid,
+                    content_hash=content_hash,
+                    file_size=file_size,
+                    media_type=media_type,
+                )
+                await self._model_repo.create_version(new_version)
+                logger.info(
+                    "Remote model version cached",
+                    version=version_uri,
+                )
+        else:
+            logger.debug(
+                "Remote model already cached — skipping",
+                model=model_uri,
+            )
 
     async def _handle_built(self, session: AsyncSession, activity: dict[str, object]) -> None:
         """

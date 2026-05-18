@@ -248,9 +248,9 @@ async def get_model_versions(
     summary="Create a new model",
     description=(
         "Create a new model under the authenticated actor's namespace. "
-        "Reserves the slug, stores metadata, and returns the draft model object. "
-        "Session authentication required (Bearer token). "
-        "No AP activity is emitted until the first file is published."
+        "Reserves the slug, stores metadata, uploads the file to IPFS, and "
+        "emits a Create activity to the actor's followers. "
+        "Session authentication required (Bearer token)."
     ),
     tags=["models"],
     responses={
@@ -266,8 +266,10 @@ async def create_model(  # noqa: PLR0913
     username: str,
     publish_svc: ModelPublishServiceDep,
     actor_repo: ActorRepoDep,
+    model_repo: ModelRepoDep,
     db: DatabaseDep,
     current_actor_id: CurrentActorDep,
+    federation_send: FederationSendDep,
     name: Annotated[str, Form(description="Model name")],
     description: Annotated[str, Form(description="Model description")] = "",
     license: Annotated[str, Form(description="SPDX license identifier")] = "CC-BY-SA-4.0",
@@ -275,16 +277,14 @@ async def create_model(  # noqa: PLR0913
     tags: Annotated[str, Form(description="Comma-separated tags")] = "",
     file: Annotated[UploadFile | None, File(description="Model file")] = None,
 ) -> ModelVersionREST:
-    from built.interface.schemas.models import ModelCreateRequest
-
     base = _base_url()
     actor_id = f"{base}/users/{username}"
 
     if current_actor_id != actor_id:
         raise HTTPException(status_code=403, detail="Cannot publish to another actor's namespace")
 
-    actor = await actor_repo.get_by_id(actor_id)
-    if actor is None:
+    actor_orm = await actor_repo.get_by_id(actor_id)
+    if actor_orm is None:
         raise HTTPException(status_code=404, detail=f"Actor '{username}' not found")
 
     tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else []
@@ -315,6 +315,26 @@ async def create_model(  # noqa: PLR0913
         raise HTTPException(status_code=422, detail=msg) from exc
 
     await db.commit()
+
+    # Emit Create activity to followers after commit.
+    try:
+        tag_list_saved = await model_repo.get_tags(model.id)
+        version_ap = await publish_svc.build_model_version_ap(model, version, tag_list_saved)
+        version_ap_dict = version_ap.model_dump(by_alias=True, mode="json")
+        activity_id = f"{version.id}#create"
+        activity_json = build_create_activity(
+            actor_orm=actor_orm,
+            model_version_ap=version_ap_dict,
+            instance_domain=settings.instance_domain,
+            activity_id=activity_id,
+        )
+        await federation_send.deliver_to_followers(db, activity_json, actor_orm)
+        await db.commit()
+    except Exception:
+        logger.exception(
+            "Failed to deliver Create activity after model publish — model was saved",
+            model_id=model.id,
+        )
 
     return await publish_svc.build_model_version_rest(model, version, 0, 0)
 

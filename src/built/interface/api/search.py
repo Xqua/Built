@@ -7,7 +7,18 @@ from fastapi.responses import JSONResponse
 from built.interface.dependencies.actors import SettingsDep
 from built.interface.dependencies.db import ModelRepoDep
 from built.interface.schemas.base import AP_CONTEXT, OrderedCollection, OrderedCollectionPage
+from built.interface.schemas.models import ModelFormat
 from built.interface.schemas.search import SearchResponse, SearchResultItem
+
+# Formats stored by federated models may not match the strict ModelFormat literal.
+# Use this fallback when an unknown format string is encountered in the DB.
+_FORMAT_FALLBACK: ModelFormat = "FCStd"
+_KNOWN_FORMATS: frozenset[str] = frozenset(["FCStd", "OpenSCAD", "CadQuery", "Build123d", "KiCad"])
+
+
+def _safe_format(fmt: str) -> ModelFormat:
+    return fmt if fmt in _KNOWN_FORMATS else _FORMAT_FALLBACK  # type: ignore[return-value]
+
 
 router = APIRouter(prefix="/search", tags=["search"])
 
@@ -141,7 +152,7 @@ async def search(
                 name=m.title,
                 author=m.author_id.rstrip("/").rsplit("/", 1)[-1],
                 version=1,
-                format=m.format,
+                format=_safe_format(m.format),
                 license=m.license,
                 thumbnail_url=None,
                 build_count=0,
