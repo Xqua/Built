@@ -1,5 +1,7 @@
 export const ROUTES = {
   home: '/',
+  // Actor URLs use /@username pattern for the canonical handle display.
+  // The Next.js route folder is [username] and we strip the leading @ from params if present.
   actorProfile: (username: string) => `/@${username}`,
   modelDetail: (username: string, slug: string) => `/@${username}/${slug}`,
   search: '/search',
@@ -7,3 +9,15 @@ export const ROUTES = {
   settings: '/settings',
   timeline: '/timeline',
 } as const
+
+export const PAGINATION = { defaultPageSize: 20, maxPageSize: 100 } as const
+
+export const MODEL_FORMATS = ['FCStd', 'OpenSCAD', 'CadQuery', 'Build123d', 'KiCad'] as const
+
+export const SPDX_COMMON = [
+  'CC-BY-SA-4.0',
+  'CC-BY-4.0',
+  'MIT',
+  'GPL-3.0-only',
+  'CERN-OHL-S-2.0',
+] as const

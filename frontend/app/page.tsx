@@ -1,65 +1,131 @@
-import Image from "next/image";
+import Link from "next/link"
+import { Button } from "@/components/ui/button"
+import { Separator } from "@/components/ui/separator"
+import { CardModelSummary, CardModelSummarySkeleton } from "@/components/cards/models/summary"
+import { getNodeInfo, searchModels } from "@/lib/sdk"
+import { ROUTES } from "@/lib/constants"
+import { copy } from "@/lib/copy"
 
-export default function Home() {
+export default async function HomePage() {
+  // Fetch trending models — graceful fallback if backend is unreachable
+  let models: unknown[] = []
+  try {
+    const { data } = await searchModels("", { page_size: 6 })
+    if (
+      data &&
+      typeof data === "object" &&
+      "results" in data &&
+      Array.isArray((data as Record<string, unknown>)["results"])
+    ) {
+      models = (data as Record<string, unknown[]>)["results"]
+    }
+  } catch {
+    // Backend not running — show skeletons
+  }
+
+  // Fetch instance stats — graceful fallback
+  let makerCount: number | null = null
+  let modelCount: number | null = null
+  try {
+    const { data } = await getNodeInfo()
+    if (data) {
+      makerCount = data.usage?.users?.total ?? null
+      modelCount = data.usage?.localPosts ?? null
+    }
+  } catch {
+    // Backend not running — skip stats bar
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="flex flex-col">
+      {/* ------------------------------------------------------------------ */}
+      {/* Hero */}
+      {/* ------------------------------------------------------------------ */}
+      <section className="flex flex-col items-center justify-center gap-6 px-4 py-24 text-center sm:py-32">
+        <h1 className="max-w-2xl text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">
+          {copy.landing.heroHeadline}
+        </h1>
+        <p className="max-w-xl text-lg text-muted-foreground leading-relaxed">
+          {copy.landing.heroSubheading}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <Button size="lg" render={<Link href={ROUTES.search} />}>
+            {copy.landing.ctaBrowse}
+          </Button>
+          <Button variant="outline" size="lg" render={<Link href={ROUTES.publish} />}>
+            {copy.landing.ctaPublish}
+          </Button>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
+      </section>
+
+      <Separator />
+
+      {/* ------------------------------------------------------------------ */}
+      {/* Trending models */}
+      {/* ------------------------------------------------------------------ */}
+      <section className="mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+        <h2 className="mb-6 text-xl font-semibold tracking-tight text-foreground">
+          {copy.landing.trendingTitle}
+        </h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {models.length > 0
+            ? models.map((model, i) => (
+                <CardModelSummary key={i} model={model} />
+              ))
+            : Array.from({ length: 6 }).map((_, i) => (
+                <CardModelSummarySkeleton key={i} />
+              ))}
+        </div>
+      </section>
+
+      <Separator />
+
+      {/* ------------------------------------------------------------------ */}
+      {/* Recent builds */}
+      {/* ------------------------------------------------------------------ */}
+      <section className="mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+        <h2 className="mb-1 text-xl font-semibold tracking-tight text-foreground">
+          {copy.landing.recentBuildsTitle}
+        </h2>
+        <p className="mb-6 text-sm text-muted-foreground">
+          {copy.landing.recentBuildsSubtitle}
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div
+              key={i}
+              className="aspect-[4/3] rounded-xl bg-secondary ring-1 ring-foreground/10 animate-pulse"
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+          ))}
         </div>
-      </main>
+      </section>
+
+      {/* ------------------------------------------------------------------ */}
+      {/* Instance stats bar */}
+      {/* ------------------------------------------------------------------ */}
+      {(makerCount !== null || modelCount !== null) && (
+        <>
+          <Separator />
+          <div className="flex items-center justify-center gap-6 px-4 py-6 text-sm text-muted-foreground">
+            {makerCount !== null && (
+              <span>
+                <span className="font-semibold text-foreground tabular-nums">
+                  {makerCount.toLocaleString()}
+                </span>{" "}
+                makers
+              </span>
+            )}
+            {modelCount !== null && (
+              <span>
+                <span className="font-semibold text-foreground tabular-nums">
+                  {modelCount.toLocaleString()}
+                </span>{" "}
+                models published
+              </span>
+            )}
+          </div>
+        </>
+      )}
     </div>
-  );
+  )
 }

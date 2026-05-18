@@ -1,0 +1,192 @@
+// use client: needs useState for version selector and onClick handlers
+"use client"
+
+import Link from 'next/link'
+import { useModel } from '@/lib/queries/models'
+import { useActor } from '@/lib/queries/actors'
+import { CardModelDetailHeader } from '@/components/cards/models/detail-header'
+import { CardModelSummarySkeleton } from '@/components/cards/models/summary'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { baseUrl } from '@/lib/sdk'
+import { copy } from '@/lib/copy'
+
+interface Props {
+  username: string
+  slug: string
+  initialModel: unknown
+  initialActor: unknown
+}
+
+function safeStr(v: unknown, fallback = ''): string {
+  return typeof v === 'string' ? v : fallback
+}
+function safeNum(v: unknown, fallback = 0): number {
+  return typeof v === 'number' ? v : fallback
+}
+
+export function ModelDetailClient({ username, slug, initialModel, initialActor }: Props) {
+  const { data: modelData, isLoading: modelLoading } = useModel(username, slug, {
+    initialData: initialModel,
+  })
+  const { data: actorData } = useActor(username, { initialData: initialActor })
+
+  const model =
+    modelData && typeof modelData === 'object' && 'data' in (modelData as object)
+      ? (modelData as { data: Record<string, unknown> }).data
+      : (modelData as Record<string, unknown> | undefined)
+
+  const actor =
+    actorData && typeof actorData === 'object' && 'data' in (actorData as object)
+      ? (actorData as { data: Record<string, unknown> }).data
+      : (actorData as Record<string, unknown> | undefined)
+
+  if (modelLoading && !model) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
+        <CardModelSummarySkeleton />
+      </div>
+    )
+  }
+
+  if (!model) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-8">
+        <p className="text-muted-foreground">Model not found.</p>
+      </div>
+    )
+  }
+
+  const modelName = safeStr(model.name, slug)
+  const description = safeStr(model.description)
+  const latestCid = safeStr(model.latest_cid ?? model.cid)
+  const fileSize = model.file_size != null ? Number(model.file_size) : null
+  const contentHash = safeStr(model.content_hash)
+  const derivedFrom = safeStr(model.derived_from)
+  const remixCount = safeNum(model.remix_count ?? model.remixes_count)
+  const buildCount = safeNum(model.built_count ?? model.build_count)
+
+  const downloadUrl = latestCid ? `${baseUrl}/ipfs/${latestCid}` : null
+
+  // Parameters — expect an object or array
+  const parameters: Array<{ name: string; value: unknown }> = (() => {
+    const raw = model.parameters
+    if (!raw || typeof raw !== 'object') return []
+    if (Array.isArray(raw)) return raw as Array<{ name: string; value: unknown }>
+    return Object.entries(raw as Record<string, unknown>).map(([name, value]) => ({
+      name,
+      value,
+    }))
+  })()
+
+  return (
+    <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
+      {/* Header */}
+      {actor ? (
+        <CardModelDetailHeader model={model} actor={actor} />
+      ) : (
+        <div className="space-y-2">
+          <h1 className="text-2xl font-semibold">{modelName}</h1>
+          <p className="text-sm text-muted-foreground">@{username}</p>
+        </div>
+      )}
+
+      <Separator />
+
+      {/* 3D viewer placeholder */}
+      <div
+        data-testid="viewer-placeholder"
+        className="relative w-full overflow-hidden rounded-xl bg-zinc-900 text-zinc-400 flex items-center justify-center"
+        style={{ aspectRatio: '16/9' }}
+      >
+        <span className="text-sm">{copy.models.viewerPlaceholder}</span>
+      </div>
+
+      {/* Description */}
+      {description && (
+        <div className="prose prose-sm dark:prose-invert max-w-none">
+          <p>{description}</p>
+        </div>
+      )}
+
+      {/* Parameters */}
+      {parameters.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
+            Parameters
+          </h2>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+            {parameters.map((p) => (
+              <div key={p.name} className="contents">
+                <dt className="text-muted-foreground font-mono">{p.name}</dt>
+                <dd className="font-mono">{String(p.value)}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+
+      {/* File metadata */}
+      {(fileSize !== null || contentHash) && (
+        <section className="space-y-1 text-sm text-muted-foreground">
+          {fileSize !== null && (
+            <p>Size: {(fileSize / 1024).toFixed(1)} KB</p>
+          )}
+          {contentHash && (
+            <p className="font-mono truncate">
+              Hash: {contentHash.slice(0, 16)}…
+            </p>
+          )}
+        </section>
+      )}
+
+      <Separator />
+
+      {/* Build count + action */}
+      <section className="flex items-center gap-4">
+        <p className="text-sm text-muted-foreground">
+          {copy.models.buildCount(buildCount)}
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            // TODO Phase 4: authenticated built submission
+          }}
+        >
+          {copy.models.iBuiltThis}
+        </Button>
+      </section>
+
+      {/* Lineage */}
+      {(derivedFrom || remixCount > 0) && (
+        <section className="space-y-1 text-sm">
+          {derivedFrom && (
+            <p className="text-muted-foreground">
+              {copy.models.remixedFrom(derivedFrom)}
+            </p>
+          )}
+          {remixCount > 0 && (
+            <p className="text-muted-foreground">
+              {copy.models.remixCount(remixCount)}
+            </p>
+          )}
+        </section>
+      )}
+
+      {/* Download */}
+      {downloadUrl && (
+        <div>
+          <a
+            href={downloadUrl}
+            download={`${slug}.FCStd`}
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-transparent bg-primary px-2.5 text-sm font-medium text-primary-foreground transition-all hover:opacity-90"
+          >
+            {copy.models.download}
+          </a>
+        </div>
+      )}
+    </div>
+  )
+}
