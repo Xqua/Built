@@ -79,7 +79,6 @@ export function ModelDetailClient({ username, slug, initialModel, initialActor, 
 
   const modelName = safeStr(model.name, slug)
   const description = safeStr(model.description)
-  const latestCid = safeStr(model.latest_cid ?? model.cid)
   const fileSize = model.file_size != null ? Number(model.file_size) : null
   const contentHash = safeStr(model.content_hash)
   const derivedFrom = safeStr(model.derived_from)
@@ -87,6 +86,11 @@ export function ModelDetailClient({ username, slug, initialModel, initialActor, 
   const buildCount = safeNum(model.built_count ?? model.build_count)
   const pinCount = safeNum(model.pin_count ?? model.pins_count)
 
+  // Extract CID from file_url (may be kubo-internal URL or ipfs:// URI) and
+  // rewrite to the public-facing backend gateway so the browser can fetch it.
+  const rawFileUrl = safeStr(model.file_url)
+  const cidMatch = rawFileUrl.match(/\/ipfs\/([A-Za-z0-9]+)/) ?? rawFileUrl.match(/^ipfs:\/\/([A-Za-z0-9]+)/)
+  const latestCid = cidMatch ? cidMatch[1] : safeStr(model.latest_cid ?? model.cid)
   const downloadUrl = latestCid ? `${baseUrl}/ipfs/${latestCid}` : null
 
   const builds = Array.isArray((buildsData as Record<string, unknown> | undefined)?.builds)

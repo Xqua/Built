@@ -1,0 +1,41 @@
+{
+  "name": "@built/freecad-viewer",
+  "version": "0.1.0",
+  "description": "React component for rendering FreeCAD FCStd files in the browser via OpenCASCADE WASM + Three.js",
+  "type": "module",
+  "main": "./dist/freecad-viewer.umd.cjs",
+  "module": "./dist/freecad-viewer.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/freecad-viewer.js",
+      "require": "./dist/freecad-viewer.umd.cjs"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "vite build && tsc --emitDeclarationOnly --declaration --declarationDir dist",
+    "dev": "vite",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "react-dom": ">=18"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "pako": "^2.1.0",
+    "three": "^0.183.2"
+  },
+  "devDependencies": {
+    "@types/pako": "^2.0.4",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/three": "^0.183.1",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "vite-plugin-dts": "^4.0.0"
+  }
+}

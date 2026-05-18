@@ -1,45 +1,47 @@
-from fastapi import APIRouter
-from fastapi.responses import RedirectResponse
+import httpx
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
 
+from built.interface.dependencies.actors import HttpClientDep
 from built.interface.dependencies.config import settings
 
 router = APIRouter(prefix="/ipfs", tags=["storage"])
 
 
-def _gateway_url() -> str:
-    return settings.kubo_gateway_url
-
-
 @router.get(
     "/{cid}",
     response_model=None,
-    status_code=302,
+    status_code=200,
     summary="IPFS content gateway",
     description=(
-        "Proxy request to the local kubo IPFS gateway for the given CID. "
-        "In this stub, returns a 302 redirect to the kubo gateway URL rather than "
-        "proxying the content inline. The redirect target is "
-        "{kubo_gateway_url}/ipfs/{cid}. "
-        "This endpoint is rate-limited per IP in production. "
-        "CID must be a valid base32 or base58 IPFS content identifier."
+        "Proxy content from the local kubo IPFS gateway for the given CID. "
+        "Streams the file bytes through the backend so browsers can fetch IPFS "
+        "content without direct access to the kubo container."
     ),
     tags=["storage"],
     responses={
-        302: {
-            "description": "Redirect to kubo gateway",
-            "headers": {
-                "Location": {
-                    "description": "Kubo gateway URL for this CID",
-                    "schema": {"type": "string"},
-                }
-            },
-        },
-        404: {
-            "description": "CID not found on this gateway",
-            "content": {"application/problem+json": {}},
-        },
+        200: {"description": "File content"},
+        404: {"description": "CID not found", "content": {"application/problem+json": {}}},
     },
 )
-async def get_ipfs_content(cid: str) -> RedirectResponse:
-    target = f"{_gateway_url()}/ipfs/{cid}"
-    return RedirectResponse(url=target, status_code=302)
+async def get_ipfs_content(cid: str, http_client: HttpClientDep) -> Response:
+    target = f"{settings.kubo_gateway_url}/ipfs/{cid}"
+    try:
+        resp = await http_client.get(target, follow_redirects=True, timeout=30.0)
+    except httpx.RequestError as exc:
+        raise HTTPException(status_code=502, detail=f"IPFS gateway unreachable: {exc}") from exc
+
+    if resp.status_code == 404:
+        raise HTTPException(status_code=404, detail=f"CID {cid} not found on this gateway")
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=502, detail=f"IPFS gateway error: {resp.status_code}")
+
+    content_type = resp.headers.get("content-type", "application/octet-stream")
+    return Response(
+        content=resp.content,
+        media_type=content_type,
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "Access-Control-Allow-Origin": "*",
+        },
+    )
