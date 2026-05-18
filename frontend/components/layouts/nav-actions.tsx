@@ -23,7 +23,7 @@ export function NavActions({ isSignedIn, username, avatarUrl, displayName }: Nav
       <div className="hidden md:flex items-center gap-2">
         <Button
           size="sm"
-          nativeButton={false} render={<Link href={ROUTES.publish} />}
+          nativeButton={false} nativeButton={false} render={<Link href={ROUTES.publish} />}
         >
           {copy.nav.publish}
         </Button>
@@ -49,13 +49,13 @@ export function NavActions({ isSignedIn, username, avatarUrl, displayName }: Nav
       <Button
         variant="ghost"
         size="sm"
-        nativeButton={false} render={<Link href={ROUTES.signin} />}
+        nativeButton={false} nativeButton={false} render={<Link href={ROUTES.signin} />}
       >
         {copy.nav.signIn}
       </Button>
       <Button
         size="sm"
-        nativeButton={false} render={<Link href={ROUTES.publish} />}
+        nativeButton={false} nativeButton={false} render={<Link href={ROUTES.publish} />}
       >
         {copy.nav.publish}
       </Button>

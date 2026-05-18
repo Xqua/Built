@@ -14,7 +14,7 @@ export default function NotFound() {
       <p className="text-sm text-muted-foreground mb-6 max-w-sm">
         This page doesn&apos;t exist, or the model may have been removed.
       </p>
-      <Button render={<Link href={ROUTES.home} />}>
+      <Button nativeButton={false} render={<Link href={ROUTES.home} />}>
         Back to home
       </Button>
     </div>

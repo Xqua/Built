@@ -182,7 +182,7 @@ export function TimelineClient({ actorUsername, initialOutbox }: Props) {
         <div className="rounded-xl border border-border p-8 text-center space-y-3">
           <p className="text-sm font-medium">{copy.timeline.emptyTitle}</p>
           <p className="text-sm text-muted-foreground">{copy.timeline.emptyMessage}</p>
-          <Button size="sm" render={<Link href={ROUTES.search} />}>
+          <Button size="sm" nativeButton={false} render={<Link href={ROUTES.search} />}>
             {copy.timeline.emptyAction}
           </Button>
         </div>

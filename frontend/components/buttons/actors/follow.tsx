@@ -19,7 +19,7 @@ export function ButtonActorFollow({ targetUsername, targetActorUrl, isFollowing,
 
   if (!token) {
     return (
-      <Button variant="outline" size="sm" render={<Link href={ROUTES.signin} />}>
+      <Button variant="outline" size="sm" nativeButton={false} render={<Link href={ROUTES.signin} />}>
         {copy.actors.follow}
       </Button>
     )

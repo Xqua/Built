@@ -31,7 +31,7 @@ function ErrorContent() {
       <p className="text-sm text-muted-foreground mb-6 max-w-sm">
         {message}
       </p>
-      <Button nativeButton={false} render={<Link href="/auth/signin" />}>
+      <Button nativeButton={false} nativeButton={false} render={<Link href="/auth/signin" />}>
         Try again
       </Button>
     </div>

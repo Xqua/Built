@@ -179,7 +179,7 @@ export function ModelDetailClient({ username, slug, initialModel, initialActor, 
             {copy.models.iBuiltThis}
           </Button>
         ) : (
-          <Button variant="outline" size="sm" render={<Link href={ROUTES.signin} />}>
+          <Button variant="outline" size="sm" nativeButton={false} nativeButton={false} render={<Link href={ROUTES.signin} />}>
             {copy.models.iBuiltThis}
           </Button>
         )}
@@ -191,7 +191,7 @@ export function ModelDetailClient({ username, slug, initialModel, initialActor, 
           token={token}
         />
 
-        <Button variant="outline" size="sm" render={<Link href={ROUTES.remix(username, slug)} />}>
+        <Button variant="outline" size="sm" nativeButton={false} nativeButton={false} render={<Link href={ROUTES.remix(username, slug)} />}>
           {copy.models.remixButton}
         </Button>
       </section>

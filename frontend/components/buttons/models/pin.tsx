@@ -33,7 +33,7 @@ export function ButtonModelPin({ authorUsername, modelSlug, pinCount, token }: P
 
   if (!token) {
     return (
-      <Button variant="outline" size="sm" render={<Link href={ROUTES.signin} />}>
+      <Button variant="outline" size="sm" nativeButton={false} render={<Link href={ROUTES.signin} />}>
         <PinIcon className="size-3.5" />
         {pinCount > 0 && <span>{pinCount}</span>}
         <span>{copy.models.pinButton}</span>

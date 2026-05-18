@@ -49,10 +49,10 @@ export default async function HomePage() {
           {copy.landing.heroSubheading}
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3">
-          <Button size="lg" render={<Link href={ROUTES.search} />}>
+          <Button size="lg" nativeButton={false} render={<Link href={ROUTES.search} />}>
             {copy.landing.ctaBrowse}
           </Button>
-          <Button variant="outline" size="lg" render={<Link href={ROUTES.publish} />}>
+          <Button variant="outline" size="lg" nativeButton={false} render={<Link href={ROUTES.publish} />}>
             {copy.landing.ctaPublish}
           </Button>
         </div>
