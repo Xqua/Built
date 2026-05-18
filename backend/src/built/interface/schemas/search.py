@@ -27,7 +27,7 @@ class SearchResultItem(BaseModel):
 class SearchResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    query: str = Field(...)
+    query: str | None = Field(default=None)
     total: int = Field(...)
     results: list[SearchResultItem] = Field(default_factory=list)
     next_cursor: str | None = Field(default=None)

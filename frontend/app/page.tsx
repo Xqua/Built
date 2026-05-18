@@ -10,7 +10,7 @@ export default async function HomePage() {
   // Fetch trending models — graceful fallback if backend is unreachable
   let models: unknown[] = []
   try {
-    const { data } = await searchModels("", { page_size: 6 })
+    const { data } = await searchModels(undefined, { page_size: 6 })
     if (
       data &&
       typeof data === "object" &&

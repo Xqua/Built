@@ -17,14 +17,14 @@ export interface SearchOptions {
 // --------------------------------------------------------------------------
 export async function searchModels(
   baseUrl: string,
-  query: string,
+  query: string | undefined,
   options: SearchOptions = {},
 ) {
   const client = _makeRawClient({ baseUrl });
   const { data, error } = await client.GET('/search', {
     params: {
       query: {
-        q: query,
+        q: query ?? undefined,
         format: options.format,
         license: options.license,
         instance: options.instance,

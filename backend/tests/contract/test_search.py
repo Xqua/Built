@@ -66,7 +66,7 @@ async def test_search_ap_accept_returns_ordered_collection(client):
 
 
 @pytest.mark.asyncio
-async def test_search_missing_q_param_returns_422(client):
-    """Omitting the required q parameter → 422 Unprocessable Entity."""
+async def test_search_without_q_returns_all_models(client):
+    """Omitting q returns all models (browse mode) → 200."""
     response = await client.get("/search")
-    assert response.status_code == 422
+    assert response.status_code == 200

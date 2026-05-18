@@ -48,7 +48,7 @@ export async function getModel(username: string, slug: string) {
   return _getModel(baseUrl, username, slug)
 }
 
-export async function searchModels(query: string, options: SearchOptions = {}) {
+export async function searchModels(query?: string, options: SearchOptions = {}) {
   return _searchModels(baseUrl, query, options)
 }
 

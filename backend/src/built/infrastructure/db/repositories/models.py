@@ -83,7 +83,7 @@ class ModelRepository:
 
     async def search(
         self,
-        query: str,
+        query: str | None,
         format: str | None,
         license: str | None,
         limit: int,
@@ -106,24 +106,31 @@ class ModelRepository:
         except Exception:
             dialect_name = ""
 
-        base_filter: object  # ColumnElement[bool] — exact type differs by dialect
-        if dialect_name == "postgresql":
-            tsquery = func.plainto_tsquery("english", query)
-            tsvec = func.to_tsvector("english", ModelORM.title + " " + ModelORM.description)
-            base_filter = tsvec.op("@@")(tsquery)
-            order_by = [
-                func.ts_rank(tsvec, tsquery).desc(),
-                ModelORM.created_at.desc(),
-                ModelORM.id,
-            ]
-        else:
-            # SQLite-compatible fallback: LIKE match against title or description.
-            like_term = f"%{query}%"
-            base_filter = ModelORM.title.ilike(like_term) | ModelORM.description.ilike(like_term)
-            order_by = [ModelORM.created_at.desc(), ModelORM.id]
+        base_filter: object | None = None  # None = no text filter (return all models)
+        order_by = [ModelORM.created_at.desc(), ModelORM.id]
 
-        stmt = select(ModelORM).where(base_filter)
-        count_stmt = select(func.count()).select_from(ModelORM).where(base_filter)
+        if query:  # non-empty query — apply FTS or ILIKE
+            if dialect_name == "postgresql":
+                tsquery = func.plainto_tsquery("english", query)
+                tsvec = func.to_tsvector("english", ModelORM.title + " " + ModelORM.description)
+                base_filter = tsvec.op("@@")(tsquery)
+                order_by = [
+                    func.ts_rank(tsvec, tsquery).desc(),
+                    ModelORM.created_at.desc(),
+                    ModelORM.id,
+                ]
+            else:
+                like_term = f"%{query}%"
+                base_filter = (
+                    ModelORM.title.ilike(like_term) | ModelORM.description.ilike(like_term)
+                )
+
+        if base_filter is not None:
+            stmt = select(ModelORM).where(base_filter)  # type: ignore[arg-type]
+            count_stmt = select(func.count()).select_from(ModelORM).where(base_filter)  # type: ignore[arg-type]
+        else:
+            stmt = select(ModelORM)
+            count_stmt = select(func.count()).select_from(ModelORM)
 
         if format is not None:
             stmt = stmt.where(ModelORM.format == format)

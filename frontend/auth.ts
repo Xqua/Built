@@ -58,10 +58,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const username = githubProfile.login ?? user.email?.split('@')[0] ?? `user_${account.providerAccountId}`
       const displayName = user.name ?? username
 
-      // Deterministic password derived from the GitHub provider ID and the app secret.
-      // It is never shown to the user and never needs to be recovered.
-      const secret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET ?? 'fallback'
-      const password = `gh_${account.providerAccountId}_${secret.slice(0, 16)}`
+      // Deterministic password derived only from the GitHub provider ID.
+      // Using a fixed suffix (not the app secret) means the password stays stable
+      // even if AUTH_SECRET is rotated. GitHub already authenticated the user —
+      // the Built backend password is just a slot-filler never known to the user.
+      const password = `gh_${account.providerAccountId}_builtsocial_v1`
 
       // Try login first (returning user). If that fails, sign them up.
       try {

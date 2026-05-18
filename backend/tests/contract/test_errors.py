@@ -59,15 +59,12 @@ async def test_signup_empty_body_problem_detail_content_type(client):
 
 
 # ---------------------------------------------------------------------------
-# 422 — Missing required query param
+# Search without q — browse mode
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_search_without_q_returns_422(client):
-    """GET /search without q parameter → 422 with Problem Detail body."""
+async def test_search_without_q_returns_all_models(client):
+    """GET /search without q → 200, browse mode returns all models."""
     response = await client.get("/search")
-    assert response.status_code == 422
-    body = response.json()
-    assert "status" in body
-    assert body["status"] == 422
+    assert response.status_code == 200

@@ -67,9 +67,9 @@ async def search(
     model_repo: ModelRepoDep,
     cfg: SettingsDep,
     q: Annotated[
-        str,
-        Query(description="Full-text search query over model name, description, and tags"),
-    ],
+        str | None,
+        Query(description="Full-text search query. Omit or leave empty to browse recent models."),
+    ] = None,
     format: Annotated[
         str | None,
         Query(description="Filter by file format (e.g. FCStd, OpenSCAD, STL). Exact match."),
