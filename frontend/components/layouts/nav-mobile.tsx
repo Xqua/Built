@@ -3,7 +3,7 @@
 
 import Link from 'next/link'
 import { MenuIcon } from 'lucide-react'
-import { signIn, signOut } from 'next-auth/react'
+import { signOut } from 'next-auth/react'
 import { Button } from '@/components/ui/button'
 import {
   Sheet,
@@ -62,12 +62,12 @@ export function NavMobile({ isSignedIn, username }: NavMobileProps) {
               {copy.nav.signOut} ({username})
             </button>
           ) : (
-            <button
-              onClick={() => signIn('github')}
-              className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground transition-colors text-left"
+            <Link
+              href={ROUTES.signin}
+              className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
             >
               {copy.nav.signIn}
-            </button>
+            </Link>
           )}
         </nav>
       </SheetContent>

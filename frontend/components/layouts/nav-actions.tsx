@@ -4,7 +4,7 @@
 // Receives session data from the server wrapper (Nav) as props; never calls auth() itself.
 
 import Link from 'next/link'
-import { signIn, signOut } from 'next-auth/react'
+import { signOut } from 'next-auth/react'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { ROUTES } from '@/lib/constants'
@@ -49,7 +49,7 @@ export function NavActions({ isSignedIn, username, avatarUrl, displayName }: Nav
       <Button
         variant="ghost"
         size="sm"
-        onClick={() => signIn('github')}
+        render={<Link href={ROUTES.signin} />}
       >
         {copy.nav.signIn}
       </Button>
