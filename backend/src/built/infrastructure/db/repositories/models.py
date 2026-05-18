@@ -121,8 +121,8 @@ class ModelRepository:
                 ]
             else:
                 like_term = f"%{query}%"
-                base_filter = (
-                    ModelORM.title.ilike(like_term) | ModelORM.description.ilike(like_term)
+                base_filter = ModelORM.title.ilike(like_term) | ModelORM.description.ilike(
+                    like_term
                 )
 
         if base_filter is not None:

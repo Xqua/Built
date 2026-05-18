@@ -23,6 +23,17 @@ export default async function HomePage() {
     // Backend not running — show skeletons
   }
 
+  // Derive recently-built models from the search results already fetched above.
+  // Models with build_count > 0 are shown in "Recent builds"; sorted by build_count DESC.
+  // We slice to 3 for the grid. If none have builds yet, recentlyBuilt stays empty.
+  const recentlyBuilt = (models as Array<Record<string, unknown>>)
+    .filter((m) => typeof m["build_count"] === "number" && (m["build_count"] as number) > 0)
+    .sort(
+      (a, b) =>
+        ((b["build_count"] as number) || 0) - ((a["build_count"] as number) || 0),
+    )
+    .slice(0, 3)
+
   // Fetch instance stats — graceful fallback
   let makerCount: number | null = null
   let modelCount: number | null = null
@@ -90,14 +101,24 @@ export default async function HomePage() {
         <p className="mb-6 text-sm text-muted-foreground">
           {copy.landing.recentBuildsSubtitle}
         </p>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div
-              key={i}
-              className="aspect-[4/3] rounded-xl bg-secondary ring-1 ring-foreground/10 animate-pulse"
-            />
-          ))}
-        </div>
+        {recentlyBuilt.length > 0 ? (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {recentlyBuilt.map((model, i) => (
+              <CardModelSummary key={i} model={model} />
+            ))}
+          </div>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <div
+                key={i}
+                className="aspect-[4/3] rounded-xl bg-secondary ring-1 ring-foreground/10 flex items-center justify-center"
+              >
+                <p className="text-xs text-muted-foreground">No builds yet</p>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* ------------------------------------------------------------------ */}

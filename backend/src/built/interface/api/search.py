@@ -145,6 +145,41 @@ async def search(
         media_type = "application/activity+json"
     else:
         instance_domain = cfg.instance_domain
+        # Batch-fetch build/pin counts for this page of results.
+        from sqlalchemy import func as _func
+        from sqlalchemy import select as _select
+
+        from built.infrastructure.db.models import BuildORM, ModelVersionORM, PinORM
+
+        model_ids = [m.id for m in page_results]
+
+        # latest version per model
+        latest_ver_q = (
+            _select(_func.max(ModelVersionORM.id).label("vid"), ModelVersionORM.model_id)
+            .where(ModelVersionORM.model_id.in_(model_ids))
+            .group_by(ModelVersionORM.model_id)
+        ).subquery()
+
+        build_count_q = await model_repo.session.execute(
+            _select(BuildORM.model_version_id, _func.count().label("cnt"))
+            .join(latest_ver_q, BuildORM.model_version_id == latest_ver_q.c.vid)
+            .group_by(BuildORM.model_version_id)
+        )
+        build_counts = {row.model_version_id: row.cnt for row in build_count_q}
+
+        pin_count_q = await model_repo.session.execute(
+            _select(PinORM.model_version_id, _func.count().label("cnt"))
+            .join(latest_ver_q, PinORM.model_version_id == latest_ver_q.c.vid)
+            .group_by(PinORM.model_version_id)
+        )
+        pin_counts = {row.model_version_id: row.cnt for row in pin_count_q}
+
+        # Map model_id → latest version id for lookup
+        ver_for_model_q = await model_repo.session.execute(
+            _select(latest_ver_q.c.model_id, latest_ver_q.c.vid)
+        )
+        ver_for_model = {row.model_id: row.vid for row in ver_for_model_q}
+
         items = [
             SearchResultItem(
                 id=m.id,
@@ -155,8 +190,8 @@ async def search(
                 format=_safe_format(m.format),
                 license=m.license,
                 thumbnail_url=None,
-                build_count=0,
-                pin_count=0,
+                build_count=build_counts.get(ver_for_model.get(m.id, ""), 0),
+                pin_count=pin_counts.get(ver_for_model.get(m.id, ""), 0),
                 published_at=m.created_at,
                 instance=instance_domain,
                 relevance_score=None,
