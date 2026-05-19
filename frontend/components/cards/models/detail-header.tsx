@@ -18,12 +18,16 @@ function getInitials(name: string): string {
 }
 
 export function CardModelDetailHeader({ model, actor }: Props) {
-  const username = String(actor.preferredUsername ?? actor.username ?? '')
-  const displayName = String(actor.name ?? actor.preferredUsername ?? username)
-  const avatarUrl =
+  // REST shape: username / display_name / avatar_url
+  // AP shape (fallback): preferredUsername / name / icon.url
+  const username = String(actor.username ?? actor.preferredUsername ?? '')
+  const displayName = String(actor.display_name ?? actor.name ?? actor.preferredUsername ?? username)
+  const rawAvatarUrl = typeof actor.avatar_url === 'string' ? actor.avatar_url : null
+  const apAvatarUrl =
     typeof actor.icon === 'object' && actor.icon !== null
       ? String((actor.icon as Record<string, unknown>).url ?? '')
       : ''
+  const avatarUrl = rawAvatarUrl ?? apAvatarUrl
 
   const modelName = String(model.name ?? model.slug ?? '')
   const format = String(model.format ?? '')

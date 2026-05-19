@@ -28,7 +28,30 @@ function extractModelsFromOutbox(outbox: unknown): unknown[] {
   const o = outbox as Record<string, unknown>
   const items = o.orderedItems ?? o.items
   if (!Array.isArray(items)) return []
-  return items as unknown[]
+  // AP outbox items are Create activities — extract the `object` (the model).
+  // Also normalise AP model fields to the REST shape expected by CardModelSummary.
+  return (items as unknown[]).map((item) => {
+    if (!item || typeof item !== 'object') return item
+    const act = item as Record<string, unknown>
+    const obj =
+      act.type === 'Create' && act.object && typeof act.object === 'object'
+        ? (act.object as Record<string, unknown>)
+        : act
+    // AP model uses `attributedTo` URL; derive username from it.
+    const attributedTo = typeof obj.attributedTo === 'string' ? obj.attributedTo : ''
+    const apAuthor = attributedTo.split('/').pop() ?? ''
+    // AP model has `url` like http://host/users/username/slug; derive slug.
+    const urlStr = typeof obj.url === 'string' ? obj.url : ''
+    const apSlug = urlStr.split('/').pop() ?? ''
+    return {
+      ...obj,
+      // Normalise to REST field names for CardModelSummary
+      name: obj.name ?? obj.summary,
+      author: obj.author ?? apAuthor,
+      slug: obj.slug ?? apSlug,
+      url: obj.url,
+    }
+  })
 }
 
 export function ActorProfileClient({ username, initialActor, initialModels, token }: Props) {
@@ -67,14 +90,18 @@ export function ActorProfileClient({ username, initialActor, initialModels, toke
     )
   }
 
-  const displayName = String(actor.name ?? actor.preferredUsername ?? username)
-  const bio = String(actor.summary ?? '')
-  const avatarUrl =
+  // REST shape: display_name / bio / avatar_url / follower_count / following_count
+  // AP shape (fallback): name / summary / icon.url / followers_count
+  const displayName = String(actor.display_name ?? actor.name ?? actor.preferredUsername ?? username)
+  const bio = String(actor.bio ?? actor.summary ?? '')
+  const rawAvatarUrl = typeof actor.avatar_url === 'string' ? actor.avatar_url : null
+  const apAvatarUrl =
     typeof actor.icon === 'object' && actor.icon !== null
       ? String((actor.icon as Record<string, unknown>).url ?? '')
       : ''
+  const avatarUrl = rawAvatarUrl ?? apAvatarUrl
 
-  const followersCount = Number(actor.followers_count ?? 0)
+  const followersCount = Number(actor.follower_count ?? actor.followers_count ?? 0)
   const followingCount = Number(actor.following_count ?? 0)
   const actorUrl = String(actor.id ?? actor.url ?? `${process.env.NEXT_PUBLIC_BUILT_API_URL ?? 'http://localhost:8001'}/users/${username}`)
   const isFollowing = Boolean(actor.is_following ?? false)

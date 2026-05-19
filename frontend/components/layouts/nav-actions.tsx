@@ -5,7 +5,6 @@
 
 import Link from 'next/link'
 import { signOut } from 'next-auth/react'
-import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { ROUTES } from '@/lib/constants'
 import { copy } from '@/lib/copy'
@@ -17,16 +16,19 @@ interface NavActionsProps {
   displayName?: string
 }
 
+// Shared link class helpers matching button variants used in the nav
+const navLinkPrimary =
+  'inline-flex h-7 items-center justify-center rounded-[min(var(--radius-md),12px)] border border-transparent bg-primary px-2.5 text-[0.8rem] font-medium text-primary-foreground transition-opacity hover:opacity-90'
+const navLinkGhost =
+  'inline-flex h-7 items-center justify-center rounded-[min(var(--radius-md),12px)] border border-transparent px-2.5 text-[0.8rem] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
+
 export function NavActions({ isSignedIn, username, avatarUrl, displayName }: NavActionsProps) {
   if (isSignedIn && username) {
     return (
       <div className="hidden md:flex items-center gap-2">
-        <Button
-          size="sm"
-          nativeButton={false} nativeButton={false} render={<Link href={ROUTES.publish} />}
-        >
+        <Link href={ROUTES.publish} className={navLinkPrimary}>
           {copy.nav.publish}
-        </Button>
+        </Link>
         <button
           onClick={() => signOut({ callbackUrl: ROUTES.home })}
           className="flex items-center gap-2 rounded-md px-2 py-1 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
@@ -46,19 +48,12 @@ export function NavActions({ isSignedIn, username, avatarUrl, displayName }: Nav
 
   return (
     <div className="hidden md:flex items-center gap-2">
-      <Button
-        variant="ghost"
-        size="sm"
-        nativeButton={false} nativeButton={false} render={<Link href={ROUTES.signin} />}
-      >
+      <Link href={ROUTES.signin} className={navLinkGhost}>
         {copy.nav.signIn}
-      </Button>
-      <Button
-        size="sm"
-        nativeButton={false} nativeButton={false} render={<Link href={ROUTES.publish} />}
-      >
+      </Link>
+      <Link href={ROUTES.publish} className={navLinkPrimary}>
         {copy.nav.publish}
-      </Button>
+      </Link>
     </div>
   )
 }
