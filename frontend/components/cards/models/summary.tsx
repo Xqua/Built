@@ -98,6 +98,7 @@ export function CardModelSummary({ model }: CardModelSummaryProps) {
               src={m.thumbnailUrl}
               alt={m.name}
               fill
+              unoptimized  // IPFS CIDs are content-addressed + immutable — no CDN optimisation needed
               className="object-cover"
               sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"
             />
