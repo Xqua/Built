@@ -69,6 +69,7 @@ class ModelPublishService:
         media_type: str,
         filename: str,
         derived_from_url: str | None = None,
+        thumbnail_cid: str | None = None,
     ) -> tuple[_ModelLike, _ModelVersionLike]:
         """
         Create a new model with its first version.
@@ -114,7 +115,7 @@ class ModelPublishService:
             content_hash=content_hash,
             file_size=len(file_content),
             media_type=media_type,
-            thumbnail_cid=None,
+            thumbnail_cid=thumbnail_cid,
             derived_from_url=derived_from_url,
             changelog=None,
         )

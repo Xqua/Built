@@ -24,6 +24,7 @@ export interface Body_create_model {
   format: string
   tags: string
   file?: string | null
+  thumbnail?: string | null
 }
 
 export const baseUrl = process.env.NEXT_PUBLIC_BUILT_API_URL ?? 'http://localhost:8001'

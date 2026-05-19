@@ -1,12 +1,14 @@
 // use client: file upload, form state, drag-and-drop, TanStack Query mutation
 "use client"
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { UploadIcon } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { Skeleton } from '@/components/ui/skeleton'
 import { usePublishModel } from '@/lib/queries/models'
+import { FreeCADViewer } from '@built/freecad-viewer'
+import type { FreeCADViewerHandle } from '@built/freecad-viewer'
 
 // Lazy-load the publish form (pulls in react-hook-form + zod resolver, ~73 KB gz).
 // It only renders after a file has been selected, so it is never part of the initial JS.
@@ -32,10 +34,33 @@ export function PublishClient({ token, username }: Props) {
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
+  const viewerRef = useRef<FreeCADViewerHandle>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [thumbnailBlob, setThumbnailBlob] = useState<Blob | null>(null)
+  const [objectUrl, setObjectUrl] = useState<string | null>(null)
+  const [viewerVisible, setViewerVisible] = useState(false)
+  const [snapshotLoading, setSnapshotLoading] = useState(false)
+
   const { mutateAsync: publishModel } = usePublishModel()
+
+  // Cleanup object URLs on unmount to avoid memory leaks.
+  useEffect(() => {
+    return () => {
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   function acceptFile(f: File) {
     setFile(f)
+    // Revoke any previous object URL before creating a new one.
+    if (objectUrl) URL.revokeObjectURL(objectUrl)
+    const url = URL.createObjectURL(f)
+    setObjectUrl(url)
+    setViewerVisible(true)
+    setPreviewUrl(null)
+    setThumbnailBlob(null)
   }
 
   function handleInputChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -63,6 +88,34 @@ export function PublishClient({ token, username }: Props) {
     inputRef.current?.click()
   }
 
+  const handleViewerLoad = useCallback(async () => {
+    // Small delay to let Three.js finish the first render frame.
+    await new Promise<void>((r) => setTimeout(r, 300))
+    if (!viewerRef.current) return
+    const blob = await viewerRef.current.captureSnapshot()
+    if (blob) {
+      setPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev)
+        return URL.createObjectURL(blob)
+      })
+      setThumbnailBlob(blob)
+    }
+  }, [])
+
+  async function handleRetakeSnapshot() {
+    if (!viewerRef.current) return
+    setSnapshotLoading(true)
+    const blob = await viewerRef.current.captureSnapshot()
+    if (blob) {
+      setPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev)
+        return URL.createObjectURL(blob)
+      })
+      setThumbnailBlob(blob)
+    }
+    setSnapshotLoading(false)
+  }
+
   async function handlePublish(data: {
     file: File
     name: string
@@ -74,6 +127,7 @@ export function PublishClient({ token, username }: Props) {
       ...data,
       token,
       username,
+      thumbnail: thumbnailBlob ?? undefined,
     })
 
     // Extract slug from the response URL: /users/{username}/{slug}
@@ -145,7 +199,52 @@ export function PublishClient({ token, username }: Props) {
         </>
       )}
 
-      {/* Phase B: metadata form */}
+      {/* Phase B: 3D viewer + thumbnail preview */}
+      {viewerVisible && objectUrl && (
+        <div className="flex flex-col gap-3">
+          {/* 3D preview */}
+          <div className="relative rounded-xl overflow-hidden" style={{ aspectRatio: '16/9' }}>
+            <FreeCADViewer
+              ref={viewerRef}
+              url={objectUrl}
+              width="100%"
+              height="100%"
+              background="#18181b"
+              showControls
+              onLoad={handleViewerLoad}
+              onError={(err) => console.error('Viewer error:', err)}
+            />
+          </div>
+
+          {/* Thumbnail preview + retake */}
+          <div className="flex items-center gap-4">
+            {previewUrl ? (
+              <>
+                <img
+                  src={previewUrl}
+                  alt="Model thumbnail"
+                  className="h-16 w-24 rounded-lg object-cover ring-1 ring-white/10"
+                />
+                <div className="flex flex-col gap-1">
+                  <p className="text-xs text-muted-foreground">Thumbnail preview</p>
+                  <button
+                    type="button"
+                    onClick={handleRetakeSnapshot}
+                    disabled={snapshotLoading}
+                    className="text-xs text-blue-400 hover:text-blue-300 disabled:opacity-50"
+                  >
+                    {snapshotLoading ? 'Capturing…' : '↺ Retake snapshot'}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">Loading preview…</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Phase C: metadata form */}
       {file && (
         <FormModelPublish file={file} onSubmit={handlePublish} />
       )}

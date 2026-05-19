@@ -115,9 +115,13 @@ export async function createModel(
     body: formData,
     bodySerializer: (body) => {
       const fd = new FormData();
-      for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+      const b = body as Record<string, unknown>;
+      for (const [key, value] of Object.entries(b)) {
         if (value !== null && value !== undefined) {
-          if (value instanceof Blob) {
+          if (key === 'thumbnail' && value instanceof Blob) {
+            // Send thumbnail as a named file so the server gets a filename hint.
+            fd.append('thumbnail', value, 'thumbnail.png');
+          } else if (value instanceof Blob) {
             fd.append(key, value);
           } else {
             fd.append(key, String(value));

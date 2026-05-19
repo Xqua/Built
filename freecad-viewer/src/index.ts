@@ -1,5 +1,5 @@
 export { FreeCADViewer } from './FreeCADViewer'
-export type { FreeCADViewerProps } from './FreeCADViewer'
+export type { FreeCADViewerProps, FreeCADViewerHandle } from './FreeCADViewer'
 
 export { Viewer } from './viewer'
 

@@ -174,11 +174,19 @@ async def search(
         )
         pin_counts = {row.model_version_id: row.cnt for row in pin_count_q}
 
-        # Map model_id → latest version id for lookup
+        # Map model_id → latest version id for lookup, and thumbnail_cid per version
         ver_for_model_q = await model_repo.session.execute(
             _select(latest_ver_q.c.model_id, latest_ver_q.c.vid)
         )
         ver_for_model = {row.model_id: row.vid for row in ver_for_model_q}
+
+        # Fetch thumbnail_cid for the latest version of each model.
+        thumb_q = await model_repo.session.execute(
+            _select(ModelVersionORM.id, ModelVersionORM.thumbnail_cid).join(
+                latest_ver_q, ModelVersionORM.id == latest_ver_q.c.vid
+            )
+        )
+        ver_thumbnail_cid: dict[str, str | None] = {row.id: row.thumbnail_cid for row in thumb_q}
 
         items = [
             SearchResultItem(
@@ -189,7 +197,11 @@ async def search(
                 version=1,
                 format=_safe_format(m.format),
                 license=m.license,
-                thumbnail_url=None,
+                thumbnail_url=(
+                    f"{base}/ipfs/{ver_thumbnail_cid[ver_for_model[m.id]]}"
+                    if ver_for_model.get(m.id) and ver_thumbnail_cid.get(ver_for_model[m.id])
+                    else None
+                ),
                 build_count=build_counts.get(ver_for_model.get(m.id, ""), 0),
                 pin_count=pin_counts.get(ver_for_model.get(m.id, ""), 0),
                 published_at=m.created_at,

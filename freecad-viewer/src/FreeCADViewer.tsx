@@ -1,6 +1,6 @@
 'use client' // Next.js SSR guard — Three.js and OCCT require browser APIs
 
-import React, { useRef, useEffect, useState } from 'react'
+import React, { useRef, useEffect, useState, useImperativeHandle, forwardRef } from 'react'
 import { Viewer } from './viewer'
 import type { OcctInitOptions } from './tessellator'
 
@@ -28,6 +28,11 @@ export interface FreeCADViewerProps {
   background?: string
 }
 
+export interface FreeCADViewerHandle {
+  /** Capture the current canvas frame as a Blob. Returns null if the viewer isn't ready. */
+  captureSnapshot(type?: string, quality?: number): Promise<Blob | null>
+}
+
 type Status = 'idle' | 'loading' | 'loaded' | 'error'
 
 /**
@@ -36,7 +41,9 @@ type Status = 'idle' | 'loading' | 'loaded' | 'error'
  *
  * @example
  * ```tsx
+ * const viewerRef = useRef<FreeCADViewerHandle>(null)
  * <FreeCADViewer
+ *   ref={viewerRef}
  *   url="/models/part.FCStd"
  *   width="100%"
  *   height="500px"
@@ -44,17 +51,18 @@ type Status = 'idle' | 'loading' | 'loaded' | 'error'
  * />
  * ```
  */
-export function FreeCADViewer({
-  url,
-  width = '100%',
-  height = '400px',
-  className,
-  onLoad,
-  onError,
-  occtOptions,
-  showControls = true,
-  background = '#0a0a0c',
-}: FreeCADViewerProps) {
+export const FreeCADViewer = forwardRef<FreeCADViewerHandle, FreeCADViewerProps>(
+  function FreeCADViewer({
+    url,
+    width = '100%',
+    height = '400px',
+    className,
+    onLoad,
+    onError,
+    occtOptions,
+    showControls = true,
+    background = '#0a0a0c',
+  }: FreeCADViewerProps, ref) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<Viewer | null>(null)
@@ -104,6 +112,16 @@ export function FreeCADViewer({
       cancelled = true
     }
   }, [url, occtOptions, onLoad, onError])
+
+  useImperativeHandle(ref, () => ({
+    async captureSnapshot(type = 'image/png', quality = 0.92): Promise<Blob | null> {
+      const canvas = canvasRef.current
+      if (!canvas) return null
+      return new Promise((resolve) => {
+        canvas.toBlob((blob) => resolve(blob), type, quality)
+      })
+    },
+  }), [])
 
   return (
     <div
@@ -181,4 +199,4 @@ export function FreeCADViewer({
       )}
     </div>
   )
-}
+})

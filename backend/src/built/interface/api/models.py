@@ -11,6 +11,7 @@ from built.interface.dependencies.config import settings
 from built.interface.dependencies.db import ActorRepoDep, DatabaseDep, ModelRepoDep
 from built.interface.dependencies.federation import FederationSendDep
 from built.interface.dependencies.models import (
+    KuboClientDep,
     ModelInteractionServiceDep,
     ModelPublishServiceDep,
     RemixServiceDep,
@@ -320,12 +321,14 @@ async def create_model(  # noqa: PLR0913
     db: DatabaseDep,
     current_actor_id: CurrentActorDep,
     federation_send: FederationSendDep,
+    kubo: KuboClientDep,
     name: Annotated[str, Form(description="Model name")],
     description: Annotated[str, Form(description="Model description")] = "",
     license: Annotated[str, Form(description="SPDX license identifier")] = "CC-BY-SA-4.0",
     format: Annotated[str, Form(description="File format")] = "FCStd",
     tags: Annotated[str, Form(description="Comma-separated tags")] = "",
     file: Annotated[UploadFile | None, File(description="Model file")] = None,
+    thumbnail: Annotated[UploadFile | None, File(description="Optional thumbnail PNG")] = None,
 ) -> ModelVersionREST:
     base = _base_url()
     actor_id = f"{base}/users/{username}"
@@ -350,6 +353,14 @@ async def create_model(  # noqa: PLR0913
         media_type = file.content_type or media_type
         filename = file.filename or filename
 
+    # Upload thumbnail to IPFS if provided.
+    thumbnail_cid: str | None = None
+    if thumbnail is not None:
+        thumb_bytes = await thumbnail.read()
+        if thumb_bytes:
+            thumbnail_cid = await kubo.add(thumb_bytes, "thumbnail.png")
+            await kubo.pin_add(thumbnail_cid)
+
     try:
         model, version = await publish_svc.create_model(
             author_id=actor_id,
@@ -357,6 +368,7 @@ async def create_model(  # noqa: PLR0913
             file_content=file_content,
             media_type=media_type,
             filename=filename,
+            thumbnail_cid=thumbnail_cid,
         )
     except ValueError as exc:
         msg = str(exc)

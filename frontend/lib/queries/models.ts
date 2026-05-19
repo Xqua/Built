@@ -39,12 +39,13 @@ export interface PublishInput {
   tags?: string
   token: string
   username: string
+  thumbnail?: Blob
 }
 
 export function usePublishModel() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ file, name, description, license, tags, token, username }: PublishInput) => {
+    mutationFn: ({ file, name, description, license, tags, token, username, thumbnail }: PublishInput) => {
       return createModel(
         username,
         {
@@ -57,6 +58,7 @@ export function usePublishModel() {
           license,
           format: 'FCStd',
           tags: tags ?? '',
+          thumbnail: thumbnail as unknown as string | undefined,
         },
         token,
       )
