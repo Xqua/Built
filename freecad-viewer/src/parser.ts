@@ -81,14 +81,34 @@ export function parseDocumentXml(xmlString: string): FCDocument {
       const propName = prop.getAttribute('name')
       const propType = prop.getAttribute('type')
 
-      // Shape file reference
+      // Shape file reference.
+      //
+      // FreeCAD objects (e.g. PartDesign::Pad) can have several
+      // Part::PropertyPartShape properties: "Shape" (the final solid),
+      // "AddSubShape" (the intermediate feature solid) and
+      // "SuppressedShape" (an empty placeholder).  We must pick the right
+      // one — prefer "Shape", then "AddSubShape", never overwrite a better
+      // candidate with a worse one.
       if (
         propType === 'Part::PropertyPartShape' ||
         propType === 'Part::PropertyShapeHistory'
       ) {
         const partEl = prop.querySelector('Part')
         if (partEl) {
-          obj.shapeFile = partEl.getAttribute('file')
+          const file = partEl.getAttribute('file')
+          if (file) {
+            const priority = (f: string | null) => {
+              if (!f) return -1
+              const n = f.toLowerCase()
+              if (n.includes('suppressed')) return 0
+              if (n.includes('addsub') || n.includes('add_sub')) return 1
+              // Plain ".Shape.brp" or anything else → highest priority
+              return 2
+            }
+            if (priority(file) > priority(obj.shapeFile)) {
+              obj.shapeFile = file
+            }
+          }
         }
       }
 

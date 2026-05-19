@@ -343,7 +343,28 @@ export class Viewer {
     const buffer = await response.arrayBuffer()
     const data = new Uint8Array(buffer)
 
-    const ext = url.split('?')[0].split('.').pop()?.toLowerCase() ?? ''
+    // Determine file format.  Prefer the URL extension, but fall back to
+    // magic-byte sniffing so that CID-based URLs (e.g. /ipfs/<hash>) without
+    // an extension are handled correctly.
+    //   FCStd / ZIP magic: PK\x03\x04  (bytes 0–3 = 0x50 0x4b 0x03 0x04)
+    //   gzip magic:        \x1f \x8b   (bytes 0–1)
+    let ext = url.split('?')[0].split('.').pop()?.toLowerCase() ?? ''
+    if (ext === '' || ext.length > 10 || (!['fcstd','step','stp','brep','brp','iges','igs'].includes(ext))) {
+      // Sniff from content-type first
+      const ct = response.headers.get('content-type') ?? ''
+      if (ct.includes('zip') || ct.includes('fcstd')) {
+        ext = 'fcstd'
+      } else if (
+        data.length >= 4 &&
+        data[0] === 0x50 && data[1] === 0x4b && data[2] === 0x03 && data[3] === 0x04
+      ) {
+        // ZIP magic bytes → FCStd
+        ext = 'fcstd'
+      } else if (data.length >= 2 && data[0] === 0x1f && data[1] === 0x8b) {
+        // gzip-compressed BRep
+        ext = 'brp'
+      }
+    }
 
     this.clearModel()
 
@@ -378,7 +399,8 @@ export class Viewer {
         if (!obj.shapeFile) continue
 
         const shapeData = shapeFiles[obj.shapeFile] ?? files[obj.shapeFile]
-        if (!shapeData) continue
+        // Skip missing or empty shape files (e.g. SuppressedShape, empty brp stubs)
+        if (!shapeData || shapeData.length === 0) continue
 
         const result = tessellate(shapeData, obj.shapeFile)
         const meshes = this.buildMeshes(result)
