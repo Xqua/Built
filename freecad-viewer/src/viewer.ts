@@ -60,6 +60,7 @@ export class Viewer {
       canvas,
       antialias: true,
       logarithmicDepthBuffer: true,
+      preserveDrawingBuffer: true, // required for canvas.toBlob() to capture non-black frames
     })
     this.renderer.setSize(container.clientWidth || 640, container.clientHeight || 400)
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))

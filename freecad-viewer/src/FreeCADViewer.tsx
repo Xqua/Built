@@ -69,6 +69,12 @@ export const FreeCADViewer = forwardRef<FreeCADViewerHandle, FreeCADViewerProps>
   const [status, setStatus] = useState<Status>('idle')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
+  // Keep callbacks in refs so changing them never triggers a model reload.
+  const onLoadRef = useRef(onLoad)
+  const onErrorRef = useRef(onError)
+  useEffect(() => { onLoadRef.current = onLoad }, [onLoad])
+  useEffect(() => { onErrorRef.current = onError }, [onError])
+
   // Initialise the viewer once on mount; dispose on unmount.
   useEffect(() => {
     const canvas = canvasRef.current
@@ -84,7 +90,9 @@ export const FreeCADViewer = forwardRef<FreeCADViewerHandle, FreeCADViewerProps>
     }
   }, [])
 
-  // Load a new URL whenever `url` or `occtOptions` changes.
+  // Load a new URL whenever `url` or `occtOptions` changes ONLY.
+  // onLoad/onError are intentionally excluded from deps — they are read via
+  // refs so the model never reloads just because the parent re-rendered.
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewer || !url) return
@@ -98,20 +106,21 @@ export const FreeCADViewer = forwardRef<FreeCADViewerHandle, FreeCADViewerProps>
       .then(() => {
         if (cancelled) return
         setStatus('loaded')
-        onLoad?.()
+        onLoadRef.current?.()
       })
       .catch((err: unknown) => {
         if (cancelled) return
         const error = err instanceof Error ? err : new Error(String(err))
         setStatus('error')
         setErrorMsg(error.message)
-        onError?.(error)
+        onErrorRef.current?.(error)
       })
 
     return () => {
       cancelled = true
     }
-  }, [url, occtOptions, onLoad, onError])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, occtOptions])
 
   useImperativeHandle(ref, () => ({
     async captureSnapshot(type = 'image/png', quality = 0.92): Promise<Blob | null> {
