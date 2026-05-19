@@ -60,12 +60,18 @@ function narrowModel(raw: unknown): ModelSummaryFields | null {
         ? r["built_count"]
         : 0
 
+  // Rewrite any backend-internal thumbnail URL (kubo-a:8080 or a.built.local:*)
+  // to the public-facing backend gateway so browsers can load the image.
+  const rawThumb = typeof r["thumbnail_url"] === "string" ? r["thumbnail_url"] : null
+  const thumbCid = rawThumb?.match(/\/ipfs\/([A-Za-z0-9]+)/)?.[1] ?? null
+  const publicBase = process.env.NEXT_PUBLIC_BUILT_API_URL ?? "http://localhost:8001"
+  const thumbnailUrl = thumbCid ? `${publicBase}/ipfs/${thumbCid}` : null
+
   return {
     name: r["name"],
     slug,
     actorUsername,
-    thumbnailUrl:
-      typeof r["thumbnail_url"] === "string" ? r["thumbnail_url"] : null,
+    thumbnailUrl,
     format: typeof r["format"] === "string" ? r["format"] : null,
     license: typeof r["license"] === "string" ? r["license"] : null,
     buildCount,
