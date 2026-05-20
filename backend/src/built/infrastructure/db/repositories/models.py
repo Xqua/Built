@@ -1,10 +1,12 @@
 import base64
+import re
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from built.infrastructure.db.models import (
+    ActorORM,
     BuildORM,
     MirrorORM,
     ModelORM,
@@ -84,10 +86,13 @@ class ModelRepository:
     async def search(
         self,
         query: str | None,
-        format: str | None,
-        license: str | None,
+        format: list[str] | None,
+        license: list[str] | None,
         limit: int,
         cursor: str | None,
+        has_builds: bool = False,
+        has_remixes: bool = False,
+        parametric: bool = False,
     ) -> tuple[list[ModelORM], int]:
         """Full-text search over title + description.
 
@@ -111,9 +116,20 @@ class ModelRepository:
 
         if query:  # non-empty query — apply FTS or ILIKE
             if dialect_name == "postgresql":
-                tsquery = func.plainto_tsquery("english", query)
                 tsvec = func.to_tsvector("english", ModelORM.title + " " + ModelORM.description)
-                base_filter = tsvec.op("@@")(tsquery)
+                # Prefix tsquery: append :* per word so "bra" matches "bracket"
+                _words = [re.sub(r"[^a-zA-Z0-9]", "", w) for w in query.split() if w.strip()]
+                _words = [w for w in _words if w]
+                if _words:
+                    tsquery = func.to_tsquery("english", " & ".join(f"{w}:*" for w in _words))
+                else:
+                    tsquery = func.plainto_tsquery("english", query)
+                # Combine prefix FTS with trigram similarity (pg_trgm) for typo tolerance
+                base_filter = or_(
+                    tsvec.op("@@")(tsquery),
+                    func.word_similarity(query, ModelORM.title) > 0.25,
+                    func.word_similarity(query, ModelORM.description) > 0.25,
+                )
                 order_by = [
                     func.ts_rank(tsvec, tsquery).desc(),
                     ModelORM.created_at.desc(),
@@ -132,12 +148,32 @@ class ModelRepository:
             stmt = select(ModelORM)
             count_stmt = select(func.count()).select_from(ModelORM)
 
-        if format is not None:
-            stmt = stmt.where(ModelORM.format == format)
-            count_stmt = count_stmt.where(ModelORM.format == format)
-        if license is not None:
-            stmt = stmt.where(ModelORM.license == license)
-            count_stmt = count_stmt.where(ModelORM.license == license)
+        if format:
+            stmt = stmt.where(ModelORM.format.in_(format))
+            count_stmt = count_stmt.where(ModelORM.format.in_(format))
+        if license:
+            stmt = stmt.where(ModelORM.license.in_(license))
+            count_stmt = count_stmt.where(ModelORM.license.in_(license))
+        if has_builds:
+            builds_exist = exists().where(
+                (ModelVersionORM.model_id == ModelORM.id)
+                & ModelVersionORM.id.in_(
+                    select(BuildORM.model_version_id)
+                )
+            )
+            stmt = stmt.where(builds_exist)
+            count_stmt = count_stmt.where(builds_exist)
+        if has_remixes:
+            # A parent model has remixes when at least one other model version
+            # has a derived_from_url that contains this model's id.
+            remixes_exist = exists().where(
+                ModelVersionORM.derived_from_url.contains(ModelORM.id)
+            )
+            stmt = stmt.where(remixes_exist)
+            count_stmt = count_stmt.where(remixes_exist)
+        if parametric:
+            stmt = stmt.where(ModelORM.is_parametric == True)  # noqa: E712
+            count_stmt = count_stmt.where(ModelORM.is_parametric == True)  # noqa: E712
 
         stmt = stmt.order_by(*order_by)
 
@@ -155,6 +191,114 @@ class ModelRepository:
         total: int = total_result.scalar_one()
 
         return list(results.scalars().all()), total
+
+    async def search_builds(
+        self,
+        query: str | None,
+        limit: int,
+        cursor: str | None,
+    ) -> tuple[list[tuple[BuildORM, ActorORM, ModelORM]], int]:
+        """Search builds by notes, material, machine, and associated model title."""
+        stmt = (
+            select(BuildORM, ActorORM, ModelORM)
+            .join(ActorORM, ActorORM.id == BuildORM.builder_id)
+            .join(ModelVersionORM, ModelVersionORM.id == BuildORM.model_version_id)
+            .join(ModelORM, ModelORM.id == ModelVersionORM.model_id)
+            .where(ModelORM.deleted_at.is_(None))
+        )
+        count_stmt = (
+            select(func.count())
+            .select_from(BuildORM)
+            .join(ModelVersionORM, ModelVersionORM.id == BuildORM.model_version_id)
+            .join(ModelORM, ModelORM.id == ModelVersionORM.model_id)
+            .where(ModelORM.deleted_at.is_(None))
+        )
+
+        if query:
+            try:
+                bind = self.session.sync_session.get_bind()  # type: ignore[attr-defined, unused-ignore]
+                dialect_name: str = bind.dialect.name
+            except Exception:
+                dialect_name = ""
+
+            if dialect_name == "postgresql":
+                search_col = (
+                    func.coalesce(BuildORM.notes, "") + " "
+                    + func.coalesce(BuildORM.material, "") + " "
+                    + func.coalesce(BuildORM.machine, "") + " "
+                    + ModelORM.title
+                )
+                tsvec = func.to_tsvector("english", search_col)
+                _words = [re.sub(r"[^a-zA-Z0-9]", "", w) for w in query.split() if w.strip()]
+                _words = [w for w in _words if w]
+                if _words:
+                    tsquery = func.to_tsquery("english", " & ".join(f"{w}:*" for w in _words))
+                else:
+                    tsquery = func.plainto_tsquery("english", query)
+                text_filter = or_(
+                    tsvec.op("@@")(tsquery),
+                    func.word_similarity(query, ModelORM.title) > 0.25,
+                )
+            else:
+                like_term = f"%{query}%"
+                text_filter = (
+                    ModelORM.title.ilike(like_term)
+                    | BuildORM.notes.ilike(like_term)
+                    | BuildORM.material.ilike(like_term)
+                    | BuildORM.machine.ilike(like_term)
+                )
+            stmt = stmt.where(text_filter)
+            count_stmt = count_stmt.where(text_filter)
+
+        stmt = stmt.order_by(BuildORM.created_at.desc(), BuildORM.id)
+
+        if cursor is not None:
+            after_ts, after_id = _decode_cursor(cursor)
+            stmt = stmt.where(
+                (BuildORM.created_at < after_ts)
+                | ((BuildORM.created_at == after_ts) & (BuildORM.id > after_id))
+            )
+
+        stmt = stmt.limit(limit)
+        rows = await self.session.execute(stmt)
+        total_result = await self.session.execute(count_stmt)
+        return [(b, a, m) for b, a, m in rows.all()], int(total_result.scalar_one())
+
+    async def search_tags(
+        self,
+        query: str | None,
+        limit: int,
+    ) -> tuple[list[tuple[str, int]], int]:
+        """Return (tag_name, model_count) pairs matching query, ordered by count desc."""
+        try:
+            bind = self.session.sync_session.get_bind()  # type: ignore[attr-defined, unused-ignore]
+            dialect_name: str = bind.dialect.name
+        except Exception:
+            dialect_name = ""
+
+        stmt = (
+            select(TagORM.name, func.count(TagORM.model_id).label("cnt"))
+            .group_by(TagORM.name)
+            .order_by(func.count(TagORM.model_id).desc(), TagORM.name)
+        )
+
+        if query:
+            if dialect_name == "postgresql":
+                stmt = stmt.where(
+                    or_(
+                        TagORM.name.ilike(f"%{query}%"),
+                        func.word_similarity(query, TagORM.name) > 0.3,
+                    )
+                )
+            else:
+                stmt = stmt.where(TagORM.name.ilike(f"%{query}%"))
+
+        count_stmt = select(func.count()).select_from(stmt.subquery())
+        total_result = await self.session.execute(count_stmt)
+        total = int(total_result.scalar_one())
+
+        rows = await self.session.execute(stmt.limit(limit))
+        return [(name, int(cnt)) for name, cnt in rows.all()], total
 
     async def add_build(self, build: BuildORM) -> BuildORM:
         self.session.add(build)
@@ -217,6 +361,13 @@ class ModelRepository:
         from datetime import UTC, datetime
 
         model.deleted_at = datetime.now(UTC)
+        await self.session.flush()
+        await self.session.refresh(model)
+        return model
+
+    async def publish(self, model: ModelORM) -> ModelORM:
+        """Transition a draft model to published status and flush."""
+        model.status = "published"
         await self.session.flush()
         await self.session.refresh(model)
         return model
@@ -293,3 +444,121 @@ class ModelRepository:
             .limit(limit)
         )
         return list(result.scalars().all())
+
+    async def list_drafts_by_author(self, author_id: str) -> list[ModelORM]:
+        """Return all draft models for an actor, newest first."""
+        result = await self.session.execute(
+            select(ModelORM)
+            .where(
+                ModelORM.author_id == author_id,
+                ModelORM.status == "draft",
+                ModelORM.deleted_at.is_(None),
+            )
+            .order_by(ModelORM.created_at.desc())
+        )
+        return list(result.scalars().all())
+
+    async def get_lineage_parent_with_details(
+        self, derived_from_url: str
+    ) -> tuple[ModelVersionORM, ModelORM, ActorORM] | None:
+        """Get parent version + model + actor for lineage display."""
+        result = await self.session.execute(
+            select(ModelVersionORM, ModelORM, ActorORM)
+            .join(ModelORM, ModelVersionORM.model_id == ModelORM.id)
+            .join(ActorORM, ModelORM.author_id == ActorORM.id)
+            .where(ModelVersionORM.id == derived_from_url)
+            .limit(1)
+        )
+        row = result.first()
+        return (row[0], row[1], row[2]) if row else None
+
+    async def get_lineage_parent(self, derived_from_url: str) -> ModelVersionORM | None:
+        """Get the parent model version by its AP URI."""
+        result = await self.session.execute(
+            select(ModelVersionORM)
+            .where(ModelVersionORM.id == derived_from_url)
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
+    async def get_lineage_children(
+        self, model_id: str, limit: int = 50
+    ) -> list[tuple[ModelVersionORM, ModelORM, ActorORM]]:
+        """Get direct child model versions (remixes) of a model."""
+        result = await self.session.execute(
+            select(ModelVersionORM, ModelORM, ActorORM)
+            .join(ModelORM, ModelVersionORM.model_id == ModelORM.id)
+            .join(ActorORM, ModelORM.author_id == ActorORM.id)
+            .where(ModelVersionORM.derived_from_url.contains(model_id))
+            .limit(limit)
+        )
+        return [(row[0], row[1], row[2]) for row in result.all()]
+
+    async def get_latest_version_ids_batch(
+        self, model_ids: list[str]
+    ) -> dict[str, str]:
+        """Return { model_id: latest_version_id } for a batch of model IDs."""
+        if not model_ids:
+            return {}
+        result = await self.session.execute(
+            select(ModelVersionORM.model_id, func.max(ModelVersionORM.id).label("vid"))
+            .where(ModelVersionORM.model_id.in_(model_ids))
+            .group_by(ModelVersionORM.model_id)
+        )
+        return {row.model_id: row.vid for row in result}
+
+    async def get_thumbnail_cids_batch(
+        self, version_ids: list[str]
+    ) -> dict[str, str | None]:
+        """Return { version_id: thumbnail_cid } for a batch of version IDs."""
+        if not version_ids:
+            return {}
+        result = await self.session.execute(
+            select(ModelVersionORM.id, ModelVersionORM.thumbnail_cid).where(
+                ModelVersionORM.id.in_(version_ids)
+            )
+        )
+        return {row.id: row.thumbnail_cid for row in result}
+
+    async def get_counts_batch(
+        self, model_ids: list[str]
+    ) -> dict[str, dict[str, int]]:
+        """Return build_count and pin_count for a batch of model IDs.
+
+        Returns: { model_id: { "build_count": N, "pin_count": M } }
+        """
+        if not model_ids:
+            return {}
+        # build counts
+        build_result = await self.session.execute(
+            select(ModelVersionORM.model_id, func.count(BuildORM.id).label("cnt"))
+            .join(BuildORM, BuildORM.model_version_id == ModelVersionORM.id)
+            .where(ModelVersionORM.model_id.in_(model_ids))
+            .group_by(ModelVersionORM.model_id)
+        )
+        # pin counts
+        pin_result = await self.session.execute(
+            select(ModelVersionORM.model_id, func.count(PinORM.id).label("cnt"))
+            .join(PinORM, PinORM.model_version_id == ModelVersionORM.id)
+            .where(ModelVersionORM.model_id.in_(model_ids))
+            .group_by(ModelVersionORM.model_id)
+        )
+        counts: dict[str, dict[str, int]] = {
+            mid: {"build_count": 0, "pin_count": 0} for mid in model_ids
+        }
+        for row in build_result:
+            counts[row.model_id]["build_count"] = row.cnt
+        for row in pin_result:
+            counts[row.model_id]["pin_count"] = row.cnt
+        return counts
+
+    async def count_local_published_versions(self) -> int:
+        """Return the count of published model versions authored by local actors."""
+        result = await self.session.execute(
+            select(func.count())
+            .select_from(ModelVersionORM)
+            .join(ModelORM, ModelVersionORM.model_id == ModelORM.id)
+            .join(ActorORM, ModelORM.author_id == ActorORM.id)
+            .where(ActorORM.is_local.is_(True), ModelORM.deleted_at.is_(None))  # noqa: E712
+        )
+        return result.scalar_one()

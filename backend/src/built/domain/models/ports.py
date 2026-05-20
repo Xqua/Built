@@ -19,6 +19,8 @@ class _ModelLike(Protocol):
     description: str
     format: str
     license: str
+    is_parametric: bool
+    status: str
     deleted_at: datetime | None
 
 
@@ -92,11 +94,14 @@ class ModelRepositoryPort(Protocol):
 
     async def search(
         self,
-        query: str,
-        format: str | None,
-        license: str | None,
+        query: str | None,
+        format: list[str] | None,
+        license: list[str] | None,
         limit: int,
         cursor: str | None,
+        has_builds: bool = False,
+        has_remixes: bool = False,
+        parametric: bool = False,
     ) -> tuple[list[_ModelLike], int]: ...  # pragma: no cover — unreachable: Protocol stub
 
     async def add_build(
