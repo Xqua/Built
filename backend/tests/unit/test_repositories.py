@@ -151,7 +151,7 @@ class TestModelRepositorySearch:
 
         repo = self._make_repo_with_results([], 0)
         await repo.search(
-            query="gridfinity", format="FCStd", license="CC-BY-4.0", limit=5, cursor=cursor
+            query="gridfinity", format=["FCStd"], license=["CC-BY-4.0"], limit=5, cursor=cursor
         )
         assert repo.session.execute.call_count == 2
 
