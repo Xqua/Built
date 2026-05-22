@@ -1,3 +1,4 @@
+// use client: base-ui Sheet/Dialog requires browser context
 "use client"
 
 import * as React from "react"

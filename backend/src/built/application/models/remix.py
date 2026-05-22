@@ -69,6 +69,11 @@ class RemixService:
         file_content: bytes,
         media_type: str,
         filename: str,
+        what_changed: str | None = None,
+        hardware_parent: str | None = None,
+        hardware_fork: str | None = None,
+        attribution_thanks: str | None = None,
+        visibility: str = "public",
     ) -> tuple[_ModelLike, _ModelVersionLike]:
         """
         Create a remix of an existing model.
@@ -98,6 +103,16 @@ class RemixService:
                 parent_model=parent_model_url,
             )
 
+        # Pack remix-specific text fields into specs JSONB so we avoid
+        # additional schema columns for v0.2.
+        specs: dict[str, object] = {}
+        if hardware_parent:
+            specs["hardware_parent"] = hardware_parent
+        if hardware_fork:
+            specs["hardware_fork"] = hardware_fork
+        if attribution_thanks:
+            specs["attribution_thanks"] = attribution_thanks
+
         model, version = await self._publish.create_model(
             author_id=author_id,
             request=request,
@@ -105,6 +120,9 @@ class RemixService:
             media_type=media_type,
             filename=filename,
             derived_from_url=parent_model_url,
+            changelog=what_changed,
+            specs=specs or None,
+            visibility=visibility,
         )
 
         logger.info(

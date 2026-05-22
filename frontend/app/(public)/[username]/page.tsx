@@ -1,9 +1,9 @@
 // Route: /@username — actor profile page
 // URL convention: folder is [username]; '@' is stripped from params if present.
 import type { Metadata } from 'next'
-import { getActorJson, getOutbox } from '@built/client'
-import { baseUrl } from '@/lib/sdk'
+import { getActorJson, getOutbox } from '@/lib/sdk'
 import { getSessionToken } from '@/lib/auth'
+import { auth } from '@/auth'
 import { ActorProfileClient } from './client'
 
 interface PageProps {
@@ -39,10 +39,10 @@ function extractModelsFromOutbox(outbox: unknown): unknown[] {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { username: rawUsername } = await params
-  const username = rawUsername.replace(/^@/, '')
+  const username = decodeURIComponent(rawUsername).replace(/^@/, '')
 
   try {
-    const { data: actor } = await getActorJson(username, baseUrl)
+    const { data: actor } = await getActorJson(username)
     if (!actor) return { title: `@${username} — Built` }
 
     const displayName = String(actor.name ?? actor.preferredUsername ?? username)
@@ -63,22 +63,24 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function ActorProfilePage({ params }: PageProps) {
   const { username: rawUsername } = await params
-  const username = rawUsername.replace(/^@/, '')
+  const username = decodeURIComponent(rawUsername).replace(/^@/, '')
 
   let initialActor: unknown = null
   let initialModels: unknown[] = []
 
   const token = await getSessionToken()
+  const session = await auth()
+  const viewerUsername = session?.builtUsername ?? session?.user?.name ?? undefined
 
   try {
-    const { data } = await getActorJson(username, baseUrl)
+    const { data } = await getActorJson(username)
     initialActor = data ?? null
   } catch {
     // Backend unreachable at build time — client will refetch
   }
 
   try {
-    const { data } = await getOutbox(username, baseUrl)
+    const { data } = await getOutbox(username)
     initialModels = extractModelsFromOutbox(data)
   } catch {
     // Backend unreachable at build time — client will refetch
@@ -90,6 +92,7 @@ export default async function ActorProfilePage({ params }: PageProps) {
       initialActor={initialActor}
       initialModels={initialModels}
       token={token}
+      viewerUsername={viewerUsername}
     />
   )
 }

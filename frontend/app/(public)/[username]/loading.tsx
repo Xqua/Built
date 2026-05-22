@@ -32,7 +32,7 @@ export default function ActorProfileLoading() {
       <Skeleton className="h-px w-full" />
 
       {/* Tab bar */}
-      <div className="flex gap-2 border-b border-border pb-2">
+      <div className="flex gap-2 border-b border-rule pb-2">
         <Skeleton className="h-4 w-16" />
         <Skeleton className="h-4 w-16" />
         <Skeleton className="h-4 w-16" />

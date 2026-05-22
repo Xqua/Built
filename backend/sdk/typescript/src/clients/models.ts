@@ -18,8 +18,9 @@ export async function getModel(
   baseUrl: string,
   username: string,
   slug: string,
+  accessToken?: string,
 ) {
-  const client = _makeRawClient({ baseUrl });
+  const client = _makeRawClient({ baseUrl, accessToken });
   const { data, error } = await client.GET('/users/{username}/{model_slug}', {
     params: { path: { username, model_slug: slug } },
     headers: { Accept: 'application/json' },
@@ -155,8 +156,8 @@ export async function publishVersion(
       const b = body as Body_create_model_version;
       const fd = new FormData();
       // Server expects changelog as a flat Form field (not a nested JSON blob).
-      if (b.body?.changelog != null) {
-        fd.append('changelog', b.body.changelog);
+      if (b.changelog != null) {
+        fd.append('changelog', b.changelog);
       }
       if (b.file !== null && b.file !== undefined) {
         fd.append('file', b.file as unknown as Blob);
@@ -207,6 +208,24 @@ export async function pinModel(
 }
 
 // --------------------------------------------------------------------------
+// DELETE /users/{username}/{model_slug}/pin
+// --------------------------------------------------------------------------
+export async function unpinModel(
+  baseUrl: string,
+  username: string,
+  slug: string,
+  accessToken: string,
+) {
+  const client = _makeRawClient({ baseUrl, accessToken });
+  const { data, error } = await client.DELETE('/users/{username}/{model_slug}/pin', {
+    params: {
+      path: { username, model_slug: slug },
+    },
+  });
+  return { data: data as Record<string, unknown> | undefined, error };
+}
+
+// --------------------------------------------------------------------------
 // POST /users/{username}/{model_slug}/remix  (multipart/form-data)
 // --------------------------------------------------------------------------
 export async function createRemix(
@@ -226,7 +245,7 @@ export async function createRemix(
       const b = body as Body_post_remix;
       const fd = new FormData();
       // Server expects ModelCreateRequest fields as flat Form fields.
-      const req = b.body as Record<string, unknown>;
+      const req = b as unknown as Record<string, unknown>;
       fd.append('name', String(req.name ?? ''));
       fd.append('description', String(req.description ?? ''));
       fd.append('license', String(req.license ?? 'CC-BY-SA-4.0'));
@@ -237,6 +256,12 @@ export async function createRemix(
       } else if (req.tags != null) {
         fd.append('tags', String(req.tags));
       }
+      // Remix-specific optional fields (v0.2 wizard).
+      if (req.what_changed != null) fd.append('what_changed', String(req.what_changed));
+      if (req.hardware_parent != null) fd.append('hardware_parent', String(req.hardware_parent));
+      if (req.hardware_fork != null) fd.append('hardware_fork', String(req.hardware_fork));
+      if (req.attribution_thanks != null) fd.append('attribution_thanks', String(req.attribution_thanks));
+      if (req.visibility != null) fd.append('visibility', String(req.visibility));
       if (b.file !== null && b.file !== undefined) {
         fd.append('file', b.file as unknown as Blob);
       }

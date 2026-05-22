@@ -1,26 +1,41 @@
 // use client: needs useState for follow button and tab interaction
 "use client"
 
-import { useActor, useActorOutbox } from '@/lib/queries/actors'
-import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
-import { Separator } from '@/components/ui/separator'
+import { useActor, useActorOutbox, useActorBuiltList, useActorPinnedList } from '@/lib/queries/actors'
+import { CardActorHeader } from '@/components/cards/actors/header'
 import { TabsActorProfile, TabsActorProfileSkeleton } from '@/components/tabs/actors/profile'
 import { ButtonActorFollow } from '@/components/buttons/actors/follow'
+import { Button } from '@/components/ui/button'
+import { ROUTES } from '@/lib/constants'
+import { INSTANCE } from '@/lib/constants'
 import { copy } from '@/lib/copy'
+import Link from 'next/link'
 
 interface Props {
   username: string
   initialActor: unknown
   initialModels: unknown[]
   token: string | undefined
+  viewerUsername?: string
 }
 
-function getInitials(name: string): string {
-  return name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? '')
-    .join('')
+function safeStr(v: unknown, fallback = ''): string {
+  return typeof v === 'string' ? v : fallback
+}
+function safeNum(v: unknown, fallback = 0): number {
+  return typeof v === 'number' ? v : fallback
+}
+function formatDate(iso: string | undefined): string {
+  if (!iso) return '—'
+  try {
+    return new Date(iso).toLocaleDateString('en', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    })
+  } catch {
+    return iso
+  }
 }
 
 function extractModelsFromOutbox(outbox: unknown): unknown[] {
@@ -54,13 +69,15 @@ function extractModelsFromOutbox(outbox: unknown): unknown[] {
   })
 }
 
-export function ActorProfileClient({ username, initialActor, initialModels, token }: Props) {
+export function ActorProfileClient({ username, initialActor, initialModels, token, viewerUsername }: Props) {
   const { data: actorData, isLoading: actorLoading } = useActor(username, {
     initialData: initialActor,
   })
   const { data: outboxData } = useActorOutbox(username, {
     initialData: { data: { orderedItems: initialModels } },
   })
+  const { data: builtListData } = useActorBuiltList(username)
+  const { data: pinnedListData } = useActorPinnedList(username)
 
   const actor =
     actorData && typeof actorData === 'object' && 'data' in (actorData as object)
@@ -74,78 +91,162 @@ export function ActorProfileClient({ username, initialActor, initialModels, toke
 
   const models = extractModelsFromOutbox(outbox)
 
+  function extractOrderedItems(wrapper: unknown): unknown[] {
+    const payload =
+      wrapper && typeof wrapper === 'object' && 'data' in (wrapper as object)
+        ? (wrapper as { data: unknown }).data
+        : wrapper
+    if (!payload || typeof payload !== 'object') return []
+    const p = payload as Record<string, unknown>
+    const items = p.orderedItems ?? p.items
+    return Array.isArray(items) ? items : []
+  }
+
+  const buildActivities = extractOrderedItems(builtListData)
+  const pinnedModels = extractOrderedItems(pinnedListData)
+
+  // ── Loading ──────────────────────────────────────────────────────
   if (actorLoading && !actor) {
     return (
-      <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
+      <div className="container-page py-8 space-y-6">
         <TabsActorProfileSkeleton />
       </div>
     )
   }
 
+  // ── Not found ────────────────────────────────────────────────────
   if (!actor) {
     return (
-      <div className="max-w-3xl mx-auto px-4 py-8">
-        <p className="text-muted-foreground">Actor not found.</p>
+      <div className="container-page py-8">
+        <p className="text-ink-3">Actor not found.</p>
       </div>
     )
   }
 
+  // ── Field extraction ─────────────────────────────────────────────
   // REST shape: display_name / bio / avatar_url / follower_count / following_count
   // AP shape (fallback): name / summary / icon.url / followers_count
-  const displayName = String(actor.display_name ?? actor.name ?? actor.preferredUsername ?? username)
-  const bio = String(actor.bio ?? actor.summary ?? '')
-  const rawAvatarUrl = typeof actor.avatar_url === 'string' ? actor.avatar_url : null
-  const apAvatarUrl =
-    typeof actor.icon === 'object' && actor.icon !== null
-      ? String((actor.icon as Record<string, unknown>).url ?? '')
-      : ''
-  const avatarUrl = rawAvatarUrl ?? apAvatarUrl
+  const actorDisplayName = safeStr(
+    actor.display_name ?? actor.name ?? actor.preferredUsername,
+    username,
+  )
+  const actorId = safeStr(actor.id ?? actor.url)
+  const actorHandle = actorId
+    ? (() => {
+        try {
+          return `@${username}@${new URL(actorId).hostname}`
+        } catch {
+          return `@${username}`
+        }
+      })()
+    : `@${username}`
+  const actorBio = safeStr(actor.bio ?? actor.summary ?? actor.description)
+  const actorLocation = safeStr(
+    (actor as Record<string, unknown>).location ??
+    (actor as Record<string, unknown>)['vcard:locality'],
+  )
+  const actorJoined = formatDate(
+    safeStr(actor.published ?? actor.created_at) || undefined,
+  )
+  const followerCount = safeNum(actor.follower_count ?? actor.followers_count)
+  const followingCount = safeNum(actor.following_count)
+  const modelCount = safeNum(actor.model_count ?? models.length)
+  // build_count and remix_count are included in PersonREST from the backend
+  const buildCount = safeNum(actor.build_count)
+  const remixCount = safeNum(actor.remix_count)
+  const collectionCount = safeNum((actor as Record<string, unknown>).collection_count)
+  const actorUrl = safeStr(
+    actor.id ?? actor.url,
+    `${process.env.NEXT_PUBLIC_BUILT_API_URL ?? 'http://a.built.local:8080'}/users/${username}`,
+  )
+  const isRemote = actorId ? !actorId.includes(INSTANCE.domain) : false
 
-  const followersCount = Number(actor.follower_count ?? actor.followers_count ?? 0)
-  const followingCount = Number(actor.following_count ?? 0)
-  const actorUrl = String(actor.id ?? actor.url ?? `${process.env.NEXT_PUBLIC_BUILT_API_URL ?? 'http://localhost:8001'}/users/${username}`)
+  // is_following is included in PersonREST from the backend; falls back to false for unauthenticated views
   const isFollowing = Boolean(actor.is_following ?? false)
 
+  // Own profile = the logged-in viewer is the actor being viewed
+  const isOwnProfile =
+    viewerUsername !== undefined &&
+    (viewerUsername === username ||
+     viewerUsername === safeStr(actor.username ?? actor.preferredUsername))
+
+  // Profile links from actor data
+  const rawLinks = actor.attachment ?? actor.links
+  const profileLinks = Array.isArray(rawLinks)
+    ? (rawLinks as unknown[]).filter(
+        (l): l is Record<string, unknown> =>
+          typeof l === 'object' && l !== null && typeof (l as Record<string, unknown>).value === 'string',
+      )
+    : []
+
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
-      {/* Profile header */}
-      <div className="flex items-start gap-4">
-        <Avatar size="lg">
-          {avatarUrl && <AvatarImage src={avatarUrl} alt={displayName} />}
-          <AvatarFallback>{getInitials(displayName)}</AvatarFallback>
-        </Avatar>
-
-        <div className="flex-1 min-w-0 space-y-1">
-          <h1 className="text-xl font-semibold leading-tight">{displayName}</h1>
-          <p className="text-sm text-muted-foreground">@{username}</p>
-
-          {bio && (
-            <p className="text-sm text-foreground/80 mt-2">{bio}</p>
-          )}
-
-          <div className="flex items-center gap-4 text-sm text-muted-foreground mt-2">
-            <span>{copy.actors.followers(followersCount)}</span>
-            <span>{copy.actors.followingCount(followingCount)}</span>
+    <div className="container-page py-10">
+      {/* Profile masthead */}
+      <CardActorHeader
+        name={actorDisplayName}
+        handle={actorHandle}
+        bio={actorBio || undefined}
+        remote={isRemote}
+        location={actorLocation || undefined}
+        joined={actorJoined !== '—' ? actorJoined : undefined}
+        links={
+          profileLinks.length > 0
+            ? profileLinks.map((l, i) => (
+                <a
+                  key={i}
+                  href={safeStr(l.value)}
+                  className="text-ink-2 border-b border-rule-soft hover:text-ink hover:border-ink-2 no-underline text-[13px]"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {safeStr(l.name ?? l.label, safeStr(l.value))}
+                </a>
+              ))
+            : undefined
+        }
+        actions={
+          <div className="flex flex-col gap-2.5 items-end">
+            <div className="flex gap-2">
+              {isOwnProfile ? (
+                <Button
+                  variant="secondary"
+                  nativeButton={false}
+                  render={<Link href={ROUTES.settings} />}
+                >
+                  Edit profile
+                </Button>
+              ) : (
+                <ButtonActorFollow
+                  targetUsername={username}
+                  targetActorUrl={actorUrl}
+                  isFollowing={isFollowing}
+                  token={token}
+                  viewerUsername={viewerUsername}
+                />
+              )}
+              <Button variant="outline" aria-label={copy.nav.openMenu}>···</Button>
+            </div>
           </div>
-        </div>
-
-        <ButtonActorFollow
-          targetUsername={username}
-          targetActorUrl={actorUrl}
-          isFollowing={isFollowing}
-          token={token}
-        />
-      </div>
-
-      <Separator />
+        }
+        stats={[
+          { value: modelCount, label: 'Models' },
+          { value: buildCount, label: 'Builds' },
+          { value: remixCount, label: 'Remixes' },
+          { value: collectionCount, label: 'Collections' },
+          { value: followerCount, label: followerCount === 1 ? 'Follower' : 'Followers' },
+          { value: followingCount, label: 'Following' },
+        ]}
+      />
 
       {/* Tabs: Models / Builds / Pinned */}
-      <TabsActorProfile
-        username={username}
-        models={models}
-        buildActivities={[]}
-        pinnedModels={[]}
-      />
+      <div className="mt-8">
+        <TabsActorProfile
+          username={username}
+          models={models}
+          buildActivities={buildActivities}
+          pinnedModels={pinnedModels}
+        />
+      </div>
     </div>
   )
 }

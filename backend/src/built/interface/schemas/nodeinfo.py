@@ -13,6 +13,7 @@ class NodeInfoUsage(BaseModel):
 
     users: dict[str, int] = Field(...)
     localPosts: int = Field(...)
+    localComments: int = Field(default=0)
 
 
 class NodeInfoResponse(BaseModel):
@@ -23,3 +24,4 @@ class NodeInfoResponse(BaseModel):
     protocols: list[str] = Field(default_factory=lambda: ["activitypub"])
     usage: NodeInfoUsage = Field(...)
     openRegistrations: bool = Field(...)
+    metadata: dict[str, int] = Field(default_factory=dict)

@@ -1,65 +1,75 @@
 // Nav — server component.
 // Reads the NextAuth session server-side and passes auth state to NavActions (client).
-// Search form and logo are static; no client JS needed for them.
 
-import Link from 'next/link'
-import { SearchIcon } from 'lucide-react'
 import { NavMobile } from '@/components/layouts/nav-mobile'
 import { NavActions } from '@/components/layouts/nav-actions'
+import { BuiltMark } from '@/components/layouts/built-mark'
+import { SearchInput } from '@/components/ui/search-input'
+import { InstanceBar } from '@/components/layouts/instance-bar'
 import { ROUTES } from '@/lib/constants'
 import { copy } from '@/lib/copy'
 import { auth } from '@/auth'
 
+const NAV_LINKS = [
+  { id: 'browse',      label: 'Browse',      href: ROUTES.search },
+  { id: 'timeline',    label: 'Timeline',    href: ROUTES.timeline },
+  { id: 'collections', label: 'Collections', href: ROUTES.collections },
+  { id: 'builds',      label: 'Builds',      href: ROUTES.builds },
+]
+
 export async function Nav() {
   const session = await auth()
-  // session.builtUsername is declared in types/next-auth.d.ts
   const isSignedIn = !!session?.user
-  const username = session?.builtUsername ?? session?.user?.name ?? undefined
-  const avatarUrl = session?.user?.image ?? undefined
-  const displayName = session?.user?.name ?? undefined
+  const actorHandle = session?.builtUsername ?? session?.user?.name ?? undefined
+  const actorAvatarUrl = session?.user?.image ?? undefined
+  const actorDisplayName = session?.user?.name ?? undefined
 
   return (
-    <header className="sticky top-0 z-40 h-16 border-b border-border bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/80">
-      <div className="mx-auto flex h-full max-w-7xl items-center gap-4 px-4 sm:px-6 lg:px-8">
-        {/* Logo */}
-        <Link
-          href={ROUTES.home}
-          className="shrink-0 text-base font-semibold tracking-tight text-foreground hover:text-primary transition-colors"
-        >
-          Built
-        </Link>
+    <>
+      <InstanceBar />
+      <header className="sticky top-0 z-40 border-b border-rule bg-paper/95 backdrop-blur supports-backdrop-filter:bg-paper/80">
+        <div className="mx-auto flex h-[62px] max-w-[1280px] items-center gap-7 px-8">
+          {/* Wordmark */}
+          <BuiltMark asLink size="sm" />
 
-        {/* Search */}
-        <form
-          method="get"
-          action={ROUTES.search}
-          className="hidden md:flex flex-1 max-w-md"
-        >
-          <div className="relative w-full">
-            <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
-            <input
-              type="search"
+          {/* Primary nav */}
+          <nav className="hidden md:flex gap-[22px] text-sm">
+            {NAV_LINKS.map((link) => (
+              <a
+                key={link.id}
+                href={link.href}
+                className="text-ink-2 hover:text-ink no-underline transition-colors"
+              >
+                {link.label}
+              </a>
+            ))}
+          </nav>
+
+          {/* Search */}
+          <form
+            method="get"
+            action={ROUTES.search}
+            className="hidden md:flex flex-1 max-w-[460px] ml-auto"
+          >
+            <SearchInput
               name="q"
               placeholder={copy.nav.searchPlaceholder}
-              className="w-full rounded-md border border-border bg-secondary pl-9 pr-3 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent transition-colors"
+              className="w-full"
             />
-          </div>
-        </form>
+          </form>
 
-        {/* Spacer */}
-        <div className="flex-1 md:hidden" />
+          {/* Desktop actions */}
+          <NavActions
+            isSignedIn={isSignedIn}
+            username={actorHandle}
+            avatarUrl={actorAvatarUrl}
+            displayName={actorDisplayName}
+          />
 
-        {/* Desktop actions — auth-aware client component */}
-        <NavActions
-          isSignedIn={isSignedIn}
-          username={username}
-          avatarUrl={avatarUrl}
-          displayName={displayName}
-        />
-
-        {/* Mobile hamburger */}
-        <NavMobile isSignedIn={isSignedIn} username={username} />
-      </div>
-    </header>
+          {/* Mobile hamburger */}
+          <NavMobile isSignedIn={isSignedIn} username={actorHandle} />
+        </div>
+      </header>
+    </>
   )
 }

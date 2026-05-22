@@ -37,14 +37,22 @@ class DeliveryQueue:
         actor_id: str,
         private_key_pem: str,
         key_id: str,
+        origin: str = "local",
+        forward_depth: int = 0,
     ) -> DeliveryQueueORM:
-        """Persist a delivery task. Caller is responsible for committing the session."""
+        """Persist a delivery task. Caller is responsible for committing the session.
+
+        For origin='forwarded', private_key_pem and key_id are ignored at send time
+        — the original sender's signature travels with the activity unchanged.
+        """
         item = DeliveryQueueORM(
             activity_json=activity_json,
             target_inbox=target_inbox,
             actor_id=actor_id,
             private_key_pem=private_key_pem,
             key_id=key_id,
+            origin=origin,
+            forward_depth=forward_depth,
             attempts=0,
             succeeded=False,
             failed=False,
@@ -78,24 +86,36 @@ class DeliveryQueue:
         return len(items)
 
     async def _attempt(self, session: AsyncSession, item: DeliveryQueueORM) -> None:
-        """Attempt delivery for one queue item and update its state."""
+        """Attempt delivery for one queue item and update its state.
+
+        Forwarded activities (origin='forwarded') are relayed without re-signing —
+        the original sender's signature is already embedded in the activity JSON.
+        """
         body = item.activity_json.encode()
         headers: dict[str, str] = {"Content-Type": "application/activity+json"}
 
         try:
-            signed_headers = await sign_request(
-                method="POST",
-                url=item.target_inbox,
-                headers=headers,
-                body=body,
-                private_key_pem=item.private_key_pem,
-                key_id=item.key_id,
-            )
-            response = await self._http.post(
-                item.target_inbox,
-                content=body,
-                headers=signed_headers,
-            )
+            if item.origin == "forwarded":
+                # Relay as-is — do NOT add a new Signature header
+                response = await self._http.post(
+                    item.target_inbox,
+                    content=body,
+                    headers=headers,
+                )
+            else:
+                signed_headers = await sign_request(
+                    method="POST",
+                    url=item.target_inbox,
+                    headers=headers,
+                    body=body,
+                    private_key_pem=item.private_key_pem,
+                    key_id=item.key_id,
+                )
+                response = await self._http.post(
+                    item.target_inbox,
+                    content=body,
+                    headers=signed_headers,
+                )
             status = response.status_code
         except Exception as exc:
             # Network error or signing failure — treat as transient.

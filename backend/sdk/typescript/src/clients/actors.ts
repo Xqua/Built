@@ -13,8 +13,8 @@ export type FollowRequest = components['schemas']['FollowRequest'];
 // --------------------------------------------------------------------------
 // GET /users/{username}  — application/json (REST shape)
 // --------------------------------------------------------------------------
-export async function getActorJson(username: string, baseUrl = 'https://built.xqua.org') {
-  const client = _makeRawClient({ baseUrl });
+export async function getActorJson(username: string, baseUrl = 'https://built.xqua.org', accessToken?: string) {
+  const client = _makeRawClient({ baseUrl, accessToken });
   const { data, error } = await client.GET('/users/{username}', {
     params: { path: { username } },
     headers: { Accept: 'application/json' },
@@ -130,6 +130,38 @@ export async function getBuiltList(username: string, baseUrl = 'https://built.xq
   const client = _makeRawClient({ baseUrl });
   const { data, error } = await client.GET('/users/{username}/built', {
     params: { path: { username } },
+    headers: { Accept: 'application/json' },
+    parseAs: 'json',
+  });
+  return { data: data as Record<string, unknown> | undefined, error };
+}
+
+// --------------------------------------------------------------------------
+// GET /users/{username}/pinned
+// --------------------------------------------------------------------------
+export async function getPinnedList(username: string, baseUrl = 'https://built.xqua.org') {
+  const client = _makeRawClient({ baseUrl });
+  const { data, error } = await client.GET('/users/{username}/pinned', {
+    params: { path: { username } },
+    headers: { Accept: 'application/json' },
+    parseAs: 'json',
+  });
+  return { data: data as Record<string, unknown> | undefined, error };
+}
+
+// --------------------------------------------------------------------------
+// POST /users/{username}/notes  — create a standalone Note (status post)
+// --------------------------------------------------------------------------
+export async function createNote(
+  baseUrl: string,
+  accessToken: string,
+  username: string,
+  content: string,
+) {
+  const client = _makeRawClient({ baseUrl, accessToken });
+  const { data, error } = await client.POST('/users/{username}/notes', {
+    params: { path: { username } },
+    body: { content },
     headers: { Accept: 'application/json' },
     parseAs: 'json',
   });

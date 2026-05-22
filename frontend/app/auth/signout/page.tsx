@@ -10,10 +10,10 @@ import { ROUTES } from '@/lib/constants'
 export default function SignOutPage() {
   return (
     <div className="flex flex-col flex-1 items-center justify-center min-h-[60vh] px-4 text-center">
-      <h1 className="text-2xl font-semibold text-foreground mb-2">
+      <h1 className="text-2xl font-semibold text-ink mb-2">
         Sign out of Built?
       </h1>
-      <p className="text-sm text-muted-foreground mb-8 max-w-sm">
+      <p className="text-sm text-ink-3 mb-8 max-w-sm">
         You can sign back in at any time with GitHub.
       </p>
 

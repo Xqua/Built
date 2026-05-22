@@ -7,7 +7,7 @@ the signatures test module are reused.
 import json
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -472,39 +472,31 @@ async def test_handle_built_skips_unknown_model_version() -> None:
 
 @pytest.mark.asyncio
 async def test_handle_create_caches_new_model() -> None:
-    """_handle_create should create ModelORM + ModelVersionORM for a new model."""
+    """_handle_create should upsert ModelORM + ModelVersionORM for a new model."""
+    from built.infrastructure.db.repositories.remote_models import RemoteModelRepository
+
     MODEL_URI = "https://remote.example/users/bob/widget"
     VERSION_URI = "https://remote.example/users/bob/widget/v/1"
 
-    actor_repo = MagicMock(spec=ActorRepository)
-    actor_repo.get_by_id = AsyncMock(return_value=None)
-    actor_repo.create = AsyncMock(return_value=None)
+    captured_models: list[dict[str, object]] = []
+    captured_versions: list[dict[str, object]] = []
 
-    captured_models: list[ModelORM] = []
-    captured_versions: list[ModelVersionORM] = []
-
-    async def _create_model(m: ModelORM) -> ModelORM:
-        captured_models.append(m)
+    async def _upsert_model(self: object, **kwargs: object) -> ModelORM:
+        captured_models.append(dict(kwargs))
+        m = MagicMock(spec=ModelORM)
+        m.id = kwargs["model_id"]
         return m
 
-    async def _create_version(v: ModelVersionORM) -> ModelVersionORM:
-        captured_versions.append(v)
+    async def _upsert_version(self: object, **kwargs: object) -> ModelVersionORM:
+        captured_versions.append(dict(kwargs))
+        v = MagicMock(spec=ModelVersionORM)
+        v.id = kwargs["version_id"]
         return v
 
-    model_repo = MagicMock(spec=ModelRepository)
-    model_repo.get_by_id = AsyncMock(return_value=None)
-    model_repo.create = _create_model
-    model_repo.create_version = _create_version
-
     inbox_repo = MagicMock(spec=InboxRepository)
-
-    # session.execute used for checking if version already exists
-    mock_result = MagicMock()
-    mock_result.scalar_one_or_none = MagicMock(return_value=None)
     session = AsyncMock()
-    session.execute = AsyncMock(return_value=mock_result)
 
-    processor = _make_processor(inbox_repo, actor_repo=actor_repo, model_repo=model_repo)
+    processor = _make_processor(inbox_repo)
 
     activity = {
         "id": ACTIVITY_ID,
@@ -528,40 +520,36 @@ async def test_handle_create_caches_new_model() -> None:
         },
     }
 
-    await processor._handle_create(session, activity)
+    with patch.object(RemoteModelRepository, "upsert_model", _upsert_model), \
+         patch.object(RemoteModelRepository, "upsert_model_version", _upsert_version), \
+         patch.object(RemoteModelRepository, "upsert_tag", AsyncMock()), \
+         patch.object(RemoteModelRepository, "upsert_actor", AsyncMock()):
+        await processor._handle_create(session, activity)
 
     assert len(captured_models) == 1
-    assert captured_models[0].id == MODEL_URI
-    assert captured_models[0].title == "Widget Model"
-    assert captured_models[0].format == "gguf"
+    assert captured_models[0]["model_id"] == MODEL_URI
+    assert captured_models[0]["title"] == "Widget Model"
+    assert captured_models[0]["format"] == "gguf"
 
     assert len(captured_versions) == 1
-    assert captured_versions[0].id == VERSION_URI
-    assert captured_versions[0].ipfs_cid == "QmTestCID"
+    assert captured_versions[0]["version_id"] == VERSION_URI
+    assert captured_versions[0]["ipfs_cid"] == "QmTestCID"
 
 
 @pytest.mark.asyncio
-async def test_handle_create_skips_existing_model() -> None:
-    """_handle_create should skip if model is already cached."""
+async def test_handle_create_upserts_existing_model() -> None:
+    """_handle_create with an existing model should still call upsert (idempotent update)."""
+    from built.infrastructure.db.repositories.remote_models import RemoteModelRepository
+
     MODEL_URI = "https://remote.example/users/bob/widget"
     VERSION_URI = "https://remote.example/users/bob/widget/v/1"
 
-    actor_repo = MagicMock(spec=ActorRepository)
-    actor_repo.get_by_id = AsyncMock(return_value=None)
-    actor_repo.create = AsyncMock(return_value=None)
-
-    existing_model = MagicMock(spec=ModelORM)
-    existing_model.id = MODEL_URI
-
-    model_repo = MagicMock(spec=ModelRepository)
-    model_repo.get_by_id = AsyncMock(return_value=existing_model)
-    model_repo.create = AsyncMock()
-    model_repo.create_version = AsyncMock()
+    upsert_model = AsyncMock(return_value=MagicMock(spec=ModelORM))
+    upsert_version = AsyncMock(return_value=MagicMock(spec=ModelVersionORM))
 
     inbox_repo = MagicMock(spec=InboxRepository)
     session = AsyncMock()
-
-    processor = _make_processor(inbox_repo, actor_repo=actor_repo, model_repo=model_repo)
+    processor = _make_processor(inbox_repo)
 
     activity = {
         "id": ACTIVITY_ID,
@@ -576,23 +564,25 @@ async def test_handle_create_skips_existing_model() -> None:
         },
     }
 
-    await processor._handle_create(session, activity)
+    with patch.object(RemoteModelRepository, "upsert_model", upsert_model), \
+         patch.object(RemoteModelRepository, "upsert_model_version", upsert_version), \
+         patch.object(RemoteModelRepository, "upsert_tag", AsyncMock()), \
+         patch.object(RemoteModelRepository, "upsert_actor", AsyncMock()):
+        await processor._handle_create(session, activity)
 
-    model_repo.create.assert_not_called()
-    model_repo.create_version.assert_not_called()
+    # upsert_model and upsert_model_version must always be called (upsert = idempotent)
+    upsert_model.assert_called_once()
+    upsert_version.assert_called_once()
 
 
 @pytest.mark.asyncio
 async def test_handle_create_with_non_dict_object_skips() -> None:
     """_handle_create should return early if object is not a dict."""
-    model_repo = MagicMock(spec=ModelRepository)
-    model_repo.get_by_id = AsyncMock(return_value=None)
-    model_repo.create = AsyncMock()
+    from built.infrastructure.db.repositories.remote_models import RemoteModelRepository
 
     inbox_repo = MagicMock(spec=InboxRepository)
     session = AsyncMock()
-
-    processor = _make_processor(inbox_repo, model_repo=model_repo)
+    processor = _make_processor(inbox_repo)
 
     activity = {
         "id": ACTIVITY_ID,
@@ -601,40 +591,31 @@ async def test_handle_create_with_non_dict_object_skips() -> None:
         "object": "https://remote.example/some-object",
     }
 
-    await processor._handle_create(session, activity)
+    upsert_model = AsyncMock()
+    with patch.object(RemoteModelRepository, "upsert_model", upsert_model), \
+         patch.object(RemoteModelRepository, "upsert_actor", AsyncMock()):
+        await processor._handle_create(session, activity)
 
-    model_repo.create.assert_not_called()
+    upsert_model.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_handle_create_without_mainfile_uses_defaults() -> None:
     """_handle_create without mainFile should use default ipfs_cid 'unknown'."""
+    from built.infrastructure.db.repositories.remote_models import RemoteModelRepository
+
     MODEL_URI = "https://remote.example/users/bob/nofile"
     VERSION_URI = "https://remote.example/users/bob/nofile/v/1"
 
-    actor_repo = MagicMock(spec=ActorRepository)
-    actor_repo.get_by_id = AsyncMock(return_value=None)
-    actor_repo.create = AsyncMock(return_value=None)
+    captured_versions: list[dict[str, object]] = []
 
-    captured_versions: list[ModelVersionORM] = []
-
-    async def _create_version(v: ModelVersionORM) -> ModelVersionORM:
-        captured_versions.append(v)
-        return v
-
-    model_repo = MagicMock(spec=ModelRepository)
-    model_repo.get_by_id = AsyncMock(return_value=None)
-    model_repo.create = AsyncMock(return_value=None)
-    model_repo.create_version = _create_version
+    async def _upsert_version(self: object, **kwargs: object) -> ModelVersionORM:
+        captured_versions.append(dict(kwargs))
+        return MagicMock(spec=ModelVersionORM)
 
     inbox_repo = MagicMock(spec=InboxRepository)
-
-    mock_result = MagicMock()
-    mock_result.scalar_one_or_none = MagicMock(return_value=None)
     session = AsyncMock()
-    session.execute = AsyncMock(return_value=mock_result)
-
-    processor = _make_processor(inbox_repo, actor_repo=actor_repo, model_repo=model_repo)
+    processor = _make_processor(inbox_repo)
 
     activity = {
         "id": ACTIVITY_ID,
@@ -649,41 +630,33 @@ async def test_handle_create_without_mainfile_uses_defaults() -> None:
         },
     }
 
-    await processor._handle_create(session, activity)
+    with patch.object(RemoteModelRepository, "upsert_model", AsyncMock(return_value=MagicMock())), \
+         patch.object(RemoteModelRepository, "upsert_model_version", _upsert_version), \
+         patch.object(RemoteModelRepository, "upsert_tag", AsyncMock()), \
+         patch.object(RemoteModelRepository, "upsert_actor", AsyncMock()):
+        await processor._handle_create(session, activity)
 
     assert len(captured_versions) == 1
-    assert captured_versions[0].ipfs_cid == "unknown"
+    assert captured_versions[0]["ipfs_cid"] == "unknown"
 
 
 @pytest.mark.asyncio
 async def test_handle_create_slug_extracted_from_v_path() -> None:
     """Slug should be extracted from the path component before /v/."""
+    from built.infrastructure.db.repositories.remote_models import RemoteModelRepository
+
     MODEL_URI = "https://remote.example/users/bob/my-model"
     VERSION_URI = "https://remote.example/users/bob/my-model/v/1"
 
-    actor_repo = MagicMock(spec=ActorRepository)
-    actor_repo.get_by_id = AsyncMock(return_value=None)
-    actor_repo.create = AsyncMock(return_value=None)
+    captured_models: list[dict[str, object]] = []
 
-    captured_models: list[ModelORM] = []
-
-    async def _create_model(m: ModelORM) -> ModelORM:
-        captured_models.append(m)
-        return m
-
-    model_repo = MagicMock(spec=ModelRepository)
-    model_repo.get_by_id = AsyncMock(return_value=None)
-    model_repo.create = _create_model
-    model_repo.create_version = AsyncMock(return_value=None)
+    async def _upsert_model(self: object, **kwargs: object) -> ModelORM:
+        captured_models.append(dict(kwargs))
+        return MagicMock(spec=ModelORM)
 
     inbox_repo = MagicMock(spec=InboxRepository)
-
-    mock_result = MagicMock()
-    mock_result.scalar_one_or_none = MagicMock(return_value=None)
     session = AsyncMock()
-    session.execute = AsyncMock(return_value=mock_result)
-
-    processor = _make_processor(inbox_repo, actor_repo=actor_repo, model_repo=model_repo)
+    processor = _make_processor(inbox_repo)
 
     activity = {
         "id": ACTIVITY_ID,
@@ -691,15 +664,20 @@ async def test_handle_create_slug_extracted_from_v_path() -> None:
         "actor": ACTOR_URI,
         "object": {
             "id": VERSION_URI,
+            "type": "Model",
             "url": MODEL_URI,
             "attributedTo": ACTOR_URI,
         },
     }
 
-    await processor._handle_create(session, activity)
+    with patch.object(RemoteModelRepository, "upsert_model", _upsert_model), \
+         patch.object(RemoteModelRepository, "upsert_model_version", AsyncMock(return_value=MagicMock())), \
+         patch.object(RemoteModelRepository, "upsert_tag", AsyncMock()), \
+         patch.object(RemoteModelRepository, "upsert_actor", AsyncMock()):
+        await processor._handle_create(session, activity)
 
     assert len(captured_models) == 1
-    assert captured_models[0].slug == "my-model"
+    assert captured_models[0]["slug"] == "my-model"
 
 
 # ---------------------------------------------------------------------------

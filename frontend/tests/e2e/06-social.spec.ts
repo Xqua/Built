@@ -1,6 +1,6 @@
 // NOTE: Tests that require model-page interaction (e.g. "I built this" button,
 // "Remix" link) are blocked by the local dev CORS configuration:
-// the backend at http://localhost:8001 doesn't send CORS headers for browser
+// the backend at http://a.built.local:8080 doesn't send CORS headers for browser
 // requests from http://localhost:3000, so the client-side useModel() query
 // always returns null. Those flows are verified at API level via seed helpers.
 
@@ -30,9 +30,9 @@ test.describe('Step 6 — Social', () => {
     const maker = await createTestUser(request, `mkr2${UNIQUE}`)
     const follower = await createTestUser(request, `flw2${UNIQUE}`)
 
-    const targetActorUrl = `http://localhost:8001/users/${maker.username}`
+    const targetActorUrl = `http://a.built.local:8080/users/${maker.username}`
     const res = await request.post(
-      `http://localhost:8001/users/${follower.username}/follow`,
+      `http://a.built.local:8080/users/${follower.username}/follow`,
       {
         headers: { Authorization: `Bearer ${follower.token}` },
         data: { target_actor_url: targetActorUrl },
@@ -57,7 +57,7 @@ test.describe('Step 6 — Social', () => {
     const slug = modelSlugFromUrl(model.url)
 
     const res = await request.post(
-      `http://localhost:8001/users/${maker.username}/${slug}/built`,
+      `http://a.built.local:8080/users/${maker.username}/${slug}/built`,
       {
         headers: { Authorization: `Bearer ${builder.token}` },
         data: { notes: 'Printed in PLA' },

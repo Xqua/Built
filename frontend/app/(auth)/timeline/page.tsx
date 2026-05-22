@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { getSessionToken } from '@/lib/auth'
-import { getOutbox } from '@/lib/sdk'
+import { getTimelineHome } from '@/lib/sdk'
 import { auth } from '@/auth'
 import { TimelineClient } from './client'
 
@@ -22,9 +22,9 @@ export default async function TimelinePage() {
 
   let initialOutbox: unknown = null
 
-  if (actorUsername) {
+  if (token) {
     try {
-      const { data } = await getOutbox(actorUsername)
+      const { data } = await getTimelineHome(token)
       initialOutbox = data ?? null
     } catch {
       // Backend unreachable — client will refetch
@@ -35,6 +35,7 @@ export default async function TimelinePage() {
     <TimelineClient
       actorUsername={actorUsername}
       initialOutbox={initialOutbox}
+      token={token}
     />
   )
 }

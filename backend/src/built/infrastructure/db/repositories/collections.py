@@ -108,6 +108,12 @@ class CollectionRepository:
         )
         return list(result.scalars().all())
 
+    async def get_by_id(self, collection_id: str) -> CollectionORM | None:
+        result = await self._session.execute(
+            select(CollectionORM).where(CollectionORM.id == collection_id)
+        )
+        return result.scalar_one_or_none()
+
     async def create(
         self,
         *,
@@ -116,6 +122,8 @@ class CollectionRepository:
         slug: str,
         name: str,
         description: str,
+        summary: str = "",
+        icon_cid: str | None = None,
     ) -> CollectionORM:
         collection = CollectionORM(
             id=id,
@@ -123,6 +131,8 @@ class CollectionRepository:
             slug=slug,
             name=name,
             description=description,
+            summary=summary,
+            icon_cid=icon_cid,
         )
         self._session.add(collection)
         await self._session.flush()
@@ -206,6 +216,25 @@ class CollectionRepository:
         if entry is not None:
             await self._session.delete(entry)
             await self._session.flush()
+
+    async def get_first_thumbnail_cids(
+        self, collection_id: str, limit: int = 4
+    ) -> list[str]:
+        """Return thumbnail CIDs for the first N models in the collection (by position)."""
+        result = await self._session.execute(
+            select(ModelVersionORM.thumbnail_cid)
+            .join(ModelORM, ModelORM.id == ModelVersionORM.model_id)
+            .join(CollectionModelORM, CollectionModelORM.model_id == ModelORM.id)
+            .where(
+                CollectionModelORM.collection_id == collection_id,
+                ModelORM.deleted_at.is_(None),
+                ModelVersionORM.thumbnail_cid.isnot(None),
+            )
+            .order_by(CollectionModelORM.position.asc(), CollectionModelORM.added_at.asc())
+            .distinct(CollectionModelORM.position)
+            .limit(limit)
+        )
+        return [cid for (cid,) in result.all() if cid]
 
     async def count_models(self, collection_id: str) -> int:
         result = await self._session.execute(

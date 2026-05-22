@@ -1,25 +1,45 @@
-"use client"
-
-import { Separator as SeparatorPrimitive } from "@base-ui/react/separator"
+import * as React from "react"
+import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
+
+const separatorVariants = cva("shrink-0", {
+  variants: {
+    orientation: {
+      horizontal: "h-px w-full",
+      vertical:   "h-full w-px",
+    },
+    variant: {
+      default: "bg-rule",
+      soft:    "bg-rule-soft",
+      tick:    "relative bg-rule",
+    },
+  },
+  defaultVariants: { orientation: "horizontal", variant: "default" },
+})
 
 function Separator({
   className,
   orientation = "horizontal",
+  variant = "default",
   ...props
-}: SeparatorPrimitive.Props) {
+}: React.ComponentProps<"div"> & VariantProps<typeof separatorVariants>) {
   return (
-    <SeparatorPrimitive
+    <div
       data-slot="separator"
-      orientation={orientation}
-      className={cn(
-        "shrink-0 bg-border data-horizontal:h-px data-horizontal:w-full data-vertical:w-px data-vertical:self-stretch",
-        className
-      )}
+      role="separator"
+      aria-orientation={orientation ?? undefined}
+      className={cn(separatorVariants({ orientation, variant }), className)}
       {...props}
-    />
+    >
+      {variant === "tick" && (
+        <>
+          <span className="absolute left-0 -top-[3px] h-[7px] w-px bg-rule" />
+          <span className="absolute right-0 -top-[3px] h-[7px] w-px bg-rule" />
+        </>
+      )}
+    </div>
   )
 }
 
-export { Separator }
+export { Separator, separatorVariants }

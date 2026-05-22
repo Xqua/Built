@@ -1,6 +1,6 @@
 {
   "name": "@built/client",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "TypeScript SDK for the Built federated commons API",
   "type": "module",
   "main": "./dist/index.js",

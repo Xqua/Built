@@ -105,3 +105,35 @@ async def test_signup_duplicate_username_returns_409(client):  # type: ignore[no
     )
     # Either 409 (username taken) or other error — just not 500
     assert response.status_code in (409, 422, 201)
+
+
+# ---------------------------------------------------------------------------
+# POST /admin/relay/subscribe — M8.2
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_relay_subscribe_in_openapi_spec(client):  # type: ignore[no-untyped-def]
+    """POST /admin/relay/subscribe endpoint is present in the OpenAPI spec."""
+    response = await client.get("/openapi.json")
+    assert response.status_code == 200
+    spec = response.json()
+    paths = spec.get("paths", {})
+    assert "/admin/relay/subscribe" in paths, (
+        "POST /admin/relay/subscribe must be present in the OpenAPI spec"
+    )
+    endpoint = paths["/admin/relay/subscribe"]
+    assert "post" in endpoint
+
+
+@pytest.mark.asyncio
+async def test_relay_subscribe_401_missing_token(client):  # type: ignore[no-untyped-def]
+    """POST /admin/relay/subscribe returns 401 when admin token is missing."""
+    response = await client.post(
+        "/admin/relay/subscribe",
+        json={"relay_url": "https://relay.example.com"},
+        # No X-Admin-Token header — FastAPI returns 422 for missing required header
+        # (422 = validation error for missing Header dependency).
+    )
+    # Missing required header -> 422 from FastAPI validation
+    assert response.status_code in (401, 422)

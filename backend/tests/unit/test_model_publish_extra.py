@@ -40,6 +40,7 @@ def _make_model_orm(
     author_id: str = "https://built.test/users/leo",
     slug: str = "bracket",
     deleted_at: datetime | None = None,
+    is_parametric: bool = False,
 ) -> MagicMock:
     m = MagicMock(spec=ModelORM)
     m.id = f"https://built.test/users/leo/{slug}"
@@ -49,6 +50,8 @@ def _make_model_orm(
     m.format = "FCStd"
     m.description = "A bracket"
     m.license = "CC-BY-4.0"
+    m.is_parametric = is_parametric
+    m.status = "published"
     m.deleted_at = deleted_at
     return m
 
@@ -69,6 +72,7 @@ def _make_version_orm(
     v.media_type = "application/octet-stream"
     v.thumbnail_cid = thumbnail_cid
     v.derived_from_url = derived_from_url
+    v.specs = None
     v.published_at = datetime(2026, 5, 17, tzinfo=UTC)
     return v
 

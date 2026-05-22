@@ -1,11 +1,10 @@
-import { getNodeInfo } from '@built/client'
-import { baseUrl } from '@/lib/sdk'
+import { getNodeInfo } from '@/lib/sdk'
 
 export default async function HealthPage() {
   let nodeInfo = null
   let error = null
   try {
-    const result = await getNodeInfo(baseUrl)
+    const result = await getNodeInfo()
     if (result.error) {
       error = String(result.error)
     } else {

@@ -7,7 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from built.infrastructure.db.models import (
     ActorORM,
+    BookmarkORM,
     BuildORM,
+    LikeORM,
     MirrorORM,
     ModelORM,
     ModelVersionORM,
@@ -42,6 +44,30 @@ class ModelRepository:
             select(ModelORM).where(ModelORM.author_id == author_id, ModelORM.slug == slug)
         )
         return result.scalar_one_or_none()
+
+    async def get_by_username_slug(
+        self, username: str, slug: str
+    ) -> tuple[ModelORM, ActorORM] | None:
+        """Resolve (model, author) by author's username + slug.
+
+        Allows cross-instance write endpoints to address remote-authored models
+        through the local instance: e.g. Bob@B liking Alice@A's `cube` model
+        sends ``POST /users/alice/cube/like`` to B, and B locates the shadow
+        ModelORM row whose author is the remote Alice actor.
+
+        Prefers local actor when multiple actors share a username (defensive —
+        usernames are unique per (username, domain) so collisions only arise
+        across instances).
+        """
+        result = await self.session.execute(
+            select(ModelORM, ActorORM)
+            .join(ActorORM, ActorORM.id == ModelORM.author_id)
+            .where(ActorORM.username == username, ModelORM.slug == slug)
+            .order_by(ActorORM.is_local.desc())
+            .limit(1)
+        )
+        row = result.first()
+        return (row[0], row[1]) if row else None
 
     async def create(self, model: ModelORM) -> ModelORM:
         self.session.add(model)
@@ -327,6 +353,47 @@ class ModelRepository:
             .where(PinORM.model_version_id == model_version_id)
         )
         return result.scalar_one()
+
+    async def get_like_count(self, model_id: str) -> int:
+        result = await self.session.execute(
+            select(func.count())
+            .select_from(LikeORM)
+            .where(LikeORM.object_uri == model_id)
+        )
+        return result.scalar_one()
+
+    async def viewer_liked(self, model_id: str, viewer_actor_id: str) -> bool:
+        result = await self.session.execute(
+            select(
+                exists().where(
+                    LikeORM.actor_id == viewer_actor_id,
+                    LikeORM.object_uri == model_id,
+                )
+            )
+        )
+        return bool(result.scalar())
+
+    async def viewer_pinned(self, model_version_id: str, viewer_actor_id: str) -> bool:
+        result = await self.session.execute(
+            select(
+                exists().where(
+                    PinORM.actor_id == viewer_actor_id,
+                    PinORM.model_version_id == model_version_id,
+                )
+            )
+        )
+        return bool(result.scalar())
+
+    async def viewer_bookmarked(self, model_id: str, viewer_actor_id: str) -> bool:
+        result = await self.session.execute(
+            select(
+                exists().where(
+                    BookmarkORM.actor_id == viewer_actor_id,
+                    BookmarkORM.object_uri == model_id,
+                )
+            )
+        )
+        return bool(result.scalar())
 
     async def add_mirror(self, mirror: MirrorORM) -> MirrorORM:
         self.session.add(mirror)

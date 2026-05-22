@@ -95,6 +95,7 @@ def settings_obj(db_url: str, kubo_api_url: str, kubo_gateway_url: str):
     os.environ["KUBO_API_URL"] = kubo_api_url
     os.environ["KUBO_GATEWAY_URL"] = kubo_gateway_url
     os.environ["SECRET_KEY"] = "integration-test-secret-key-32chars!!"
+    os.environ["ADMIN_TOKEN"] = "integration-test-admin-token"
     os.environ["DEBUG"] = "true"  # enables http:// base_url
 
     # Re-construct settings from the patched environment.  We cannot simply

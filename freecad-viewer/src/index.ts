@@ -1,7 +1,8 @@
 export { FreeCADViewer } from './FreeCADViewer'
-export type { FreeCADViewerProps, FreeCADViewerHandle } from './FreeCADViewer'
+export type { FreeCADViewerProps, FreeCADViewerHandle, GeoStats } from './FreeCADViewer'
 
 export { Viewer } from './viewer'
+export type { ViewMode } from './viewer'
 
 export { initOCCT, tessellate, getOcctModule } from './tessellator'
 export type { OcctInitOptions } from './tessellator'

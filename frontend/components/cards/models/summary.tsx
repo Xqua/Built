@@ -1,6 +1,5 @@
 import Link from "next/link"
 import Image from "next/image"
-import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ROUTES } from "@/lib/constants"
@@ -60,12 +59,7 @@ function narrowModel(raw: unknown): ModelSummaryFields | null {
         ? r["built_count"]
         : 0
 
-  // Rewrite any backend-internal thumbnail URL (kubo-a:8080 or a.built.local:*)
-  // to the public-facing backend gateway so browsers can load the image.
-  const rawThumb = typeof r["thumbnail_url"] === "string" ? r["thumbnail_url"] : null
-  const thumbCid = rawThumb?.match(/\/ipfs\/([A-Za-z0-9]+)/)?.[1] ?? null
-  const publicBase = process.env.NEXT_PUBLIC_BUILT_API_URL ?? "http://localhost:8001"
-  const thumbnailUrl = thumbCid ? `${publicBase}/ipfs/${thumbCid}` : null
+  const thumbnailUrl = typeof r["thumbnail_url"] === "string" && r["thumbnail_url"] ? r["thumbnail_url"] : null
 
   return {
     name: r["name"],
@@ -89,73 +83,71 @@ export function CardModelSummary({ model }: CardModelSummaryProps) {
   const href = ROUTES.modelDetail(m.actorUsername, m.slug)
 
   return (
-    <Link href={href} className="group block focus:outline-none">
-      <Card className="h-full transition-all duration-150 group-hover:ring-primary/40 group-focus-visible:ring-primary">
-        {/* Thumbnail */}
-        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-t-xl bg-secondary">
-          {m.thumbnailUrl ? (
-            <Image
-              src={m.thumbnailUrl}
-              alt={m.name}
-              fill
-              unoptimized  // IPFS CIDs are content-addressed + immutable — no CDN optimisation needed
-              className="object-cover"
-              sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"
-            />
-          ) : (
-            <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-secondary to-muted" />
-          )}
-        </div>
-
-        <CardContent className="pt-3 pb-0">
-          <p className="text-xs text-muted-foreground mb-0.5">
-            @{m.actorUsername}
-          </p>
-          <h3 className="font-medium text-sm text-foreground leading-snug line-clamp-2">
-            {m.name}
-          </h3>
-          <div className="flex flex-wrap gap-1.5 mt-2">
-            {m.format && (
-              <Badge variant="secondary" className="text-xs font-mono">
-                {m.format}
-              </Badge>
-            )}
-            {m.license && (
-              <Badge variant="outline" className="text-xs">
-                {m.license}
-              </Badge>
-            )}
-          </div>
-        </CardContent>
-
-        {m.buildCount > 0 && (
-          <CardFooter className="text-xs text-muted-foreground">
-            {copy.models.buildCount(m.buildCount)}
-          </CardFooter>
+    <Link
+      href={href}
+      className="flex flex-col overflow-hidden rounded border border-rule bg-paper no-underline text-ink hover:border-ink-2 transition-colors"
+    >
+      {/* Thumbnail */}
+      <div className="relative aspect-[4/3] w-full overflow-hidden border-b border-rule bg-paper-2">
+        {m.thumbnailUrl ? (
+          <Image
+            src={m.thumbnailUrl}
+            alt={m.name}
+            fill
+            unoptimized  // IPFS CIDs are content-addressed + immutable — no CDN optimisation needed
+            className="object-cover"
+            sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"
+          />
+        ) : (
+          <div className="absolute inset-0 bg-gradient-to-b from-paper to-paper-2 dark:from-paper-2 dark:to-paper-3" />
         )}
-      </Card>
+        {m.format && (
+          <Badge size="sm" className="absolute left-2.5 top-2.5">
+            {m.format}
+          </Badge>
+        )}
+      </div>
+
+      <div className="p-3.5">
+        <p className="font-mono text-[11px] text-ink-3 mb-0.5">
+          @{m.actorUsername}
+        </p>
+        <h3 className="font-serif text-base font-medium leading-tight text-ink line-clamp-2 mb-2">
+          {m.name}
+        </h3>
+        {m.license && (
+          <div className="flex flex-wrap gap-1.5 mt-1">
+            <Badge size="sm" variant="steel">{m.license}</Badge>
+          </div>
+        )}
+      </div>
+
+      {m.buildCount > 0 && (
+        <div className="px-3.5 pb-3.5 pt-0 font-mono text-[11px] text-ink-3 border-t border-rule-soft mt-auto">
+          {copy.models.buildCount(m.buildCount)}
+        </div>
+      )}
     </Link>
   )
 }
 
 export function CardModelSummarySkeleton() {
   return (
-    <Card className="h-full">
-      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-t-xl">
+    <div className="flex flex-col overflow-hidden rounded border border-rule bg-paper">
+      <div className="relative aspect-[4/3] w-full overflow-hidden border-b border-rule bg-paper-2">
         <Skeleton className="absolute inset-0" />
       </div>
-      <CardContent className="pt-3 pb-0">
+      <div className="p-3.5">
         <Skeleton className="h-3 w-20 mb-1.5" />
         <Skeleton className="h-4 w-full mb-1" />
         <Skeleton className="h-4 w-3/4 mb-2" />
         <div className="flex gap-1.5">
           <Skeleton className="h-5 w-14" />
-          <Skeleton className="h-5 w-20" />
         </div>
-      </CardContent>
-      <CardFooter>
+      </div>
+      <div className="px-3.5 pb-3.5 pt-0 border-t border-rule-soft mt-auto">
         <Skeleton className="h-3 w-32" />
-      </CardFooter>
-    </Card>
+      </div>
+    </div>
   )
 }

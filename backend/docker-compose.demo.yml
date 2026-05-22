@@ -31,12 +31,13 @@ services:
   api-a:
     image: built:latest
     environment:
-      INSTANCE_DOMAIN: a.built.local:8000
+      INSTANCE_DOMAIN: a.built.local:8080
       DATABASE_URL: postgresql+asyncpg://built:built@postgres-a/built
       REDIS_URL: redis://redis-a
       KUBO_API_URL: http://kubo-a:5001
-      KUBO_GATEWAY_URL: http://kubo-a:8080
+      KUBO_GATEWAY_URL: http://kubo-a.built.local:8080
       SECRET_KEY: demo-secret-key-a-minimum-32-chars
+      ADMIN_TOKEN: demo-admin-token-built-a
       DEBUG: "true"
     ports:
       - "8001:8000"
@@ -49,10 +50,7 @@ services:
         condition: service_healthy
     entrypoint: ["sh", "-c"]
     command: ["alembic upgrade head && uvicorn built.main:app --host 0.0.0.0 --port 8000"]
-    networks:
-      demo:
-        aliases:
-          - a.built.local
+    networks: [demo]
 
   redis-a:
     image: redis:7-alpine
@@ -95,12 +93,13 @@ services:
   api-b:
     image: built:latest
     environment:
-      INSTANCE_DOMAIN: b.built.local:8000
+      INSTANCE_DOMAIN: b.built.local:8080
       DATABASE_URL: postgresql+asyncpg://built:built@postgres-b/built
       REDIS_URL: redis://redis-b
       KUBO_API_URL: http://kubo-b:5001
-      KUBO_GATEWAY_URL: http://kubo-b:8080
+      KUBO_GATEWAY_URL: http://kubo-b.built.local:8080
       SECRET_KEY: demo-secret-key-b-minimum-32-chars
+      ADMIN_TOKEN: demo-admin-token-built-b
       DEBUG: "true"
     ports:
       - "8002:8000"
@@ -113,10 +112,7 @@ services:
         condition: service_healthy
     entrypoint: ["sh", "-c"]
     command: ["alembic upgrade head && uvicorn built.main:app --host 0.0.0.0 --port 8000"]
-    networks:
-      demo:
-        aliases:
-          - b.built.local
+    networks: [demo]
 
   redis-b:
     image: redis:7-alpine
@@ -127,11 +123,155 @@ services:
       retries: 5
     networks: [demo]
 
+  # ── Instance C ──────────────────────────────────────────────────────────────
+  postgres-c:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: built
+      POSTGRES_PASSWORD: built
+      POSTGRES_DB: built
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "built"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - pgdata_c:/var/lib/postgresql/data
+    networks: [demo]
+
+  kubo-c:
+    image: ipfs/kubo:latest
+    environment:
+      IPFS_PROFILE: test
+    healthcheck:
+      test: ["CMD", "ipfs", "id"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - kubo_c:/data/ipfs
+    networks: [demo]
+
+  api-c:
+    image: built:latest
+    environment:
+      INSTANCE_DOMAIN: c.built.local:8080
+      DATABASE_URL: postgresql+asyncpg://built:built@postgres-c/built
+      REDIS_URL: redis://redis-c
+      KUBO_API_URL: http://kubo-c:5001
+      KUBO_GATEWAY_URL: http://kubo-c.built.local:8080
+      SECRET_KEY: demo-secret-key-c-minimum-32-chars
+      ADMIN_TOKEN: demo-admin-token-built-c
+      DEBUG: "true"
+    ports:
+      - "8003:8000"
+    depends_on:
+      postgres-c:
+        condition: service_healthy
+      kubo-c:
+        condition: service_healthy
+      redis-c:
+        condition: service_healthy
+    entrypoint: ["sh", "-c"]
+    command: ["alembic upgrade head && uvicorn built.main:app --host 0.0.0.0 --port 8000"]
+    networks: [demo]
+
+  redis-c:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks: [demo]
+
+  # ── Reverse proxy — routes *.built.local to the right instance ─────────────
+  proxy:
+    image: nginx:alpine
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./nginx.demo.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      demo:
+        aliases:
+          - a.built.local
+          - b.built.local
+          - c.built.local
+          - kubo-a.built.local
+          - kubo-b.built.local
+          - kubo-c.built.local
+    depends_on:
+      - api-a
+      - api-b
+      - api-c
+
+  # ── Mastodon (mast.local) — for bridge test (step 3) ────────────────────────
+  # Minimal Mastodon using official image. Web at :8004, streaming at :8005.
+  postgres-mast:
+    image: postgres:14-alpine
+    environment:
+      POSTGRES_USER: mastodon
+      POSTGRES_PASSWORD: mastodon
+      POSTGRES_DB: mastodon_production
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mastodon", "-d", "mastodon_production"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - pgdata_mast:/var/lib/postgresql/data
+    networks: [demo]
+
+  redis-mast:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks: [demo]
+
+  mastodon:
+    image: ghcr.io/mastodon/mastodon:v4.3.4
+    environment:
+      LOCAL_DOMAIN: mast.local:8004
+      SINGLE_USER_MODE: "false"
+      SECRET_KEY_BASE: demo-mastodon-secret-key-base-must-be-at-least-64-chars-long-xxxx
+      OTP_SECRET: demo-mastodon-otp-secret-must-be-at-least-64-chars-longxxxxxx
+      DB_HOST: postgres-mast
+      DB_USER: mastodon
+      DB_NAME: mastodon_production
+      DB_PASS: mastodon
+      DB_PORT: "5432"
+      REDIS_HOST: redis-mast
+      REDIS_PORT: "6379"
+      SMTP_SERVER: "localhost"
+      SMTP_PORT: "25"
+      SMTP_FROM_ADDRESS: notifications@mast.local
+      # Disable email for demo
+      SMTP_DELIVERY_METHOD: test
+    ports:
+      - "8004:3000"
+    command: ["bash", "-c", "bundle exec rake db:setup && bundle exec rails s -p 3000 -b 0.0.0.0"]
+    depends_on:
+      postgres-mast:
+        condition: service_healthy
+      redis-mast:
+        condition: service_healthy
+    networks:
+      demo:
+        aliases:
+          - mast.local
+
 volumes:
   pgdata_a:
   pgdata_b:
+  pgdata_c:
+  pgdata_mast:
   kubo_a:
   kubo_b:
+  kubo_c:
 
 networks:
   demo:

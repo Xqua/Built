@@ -13,29 +13,28 @@ const nextConfig: NextConfig = {
   },
   images: {
     remotePatterns: [
-      // Local dev backend
+      // Dev: nginx proxy serving all *.built.local instances and their IPFS gateways
       {
         protocol: 'http',
-        hostname: 'localhost',
-        port: '8001',
-        pathname: '/ipfs/**',
+        hostname: '*.built.local',
+        port: '8080',
+        pathname: '/**',
       },
-      // Production: NEXT_PUBLIC_INSTANCE_DOMAIN controls the hostname
-      // Additional domains can be added here or via NEXT_PUBLIC_BUILT_API_URL
+      // Production: wildcard subdomain (e.g. built.social, *.built.club)
       {
         protocol: 'https',
         hostname: '*.built.social',
-        pathname: '/ipfs/**',
+        pathname: '/**',
       },
-      // Allow any http/https host serving /ipfs/ paths (for federated instances).
-      // Restricts to the /ipfs/ namespace to avoid proxying arbitrary content.
+      // Federation: any HTTPS instance serving /ipfs/ paths
       {
-        protocol: 'http',
+        protocol: 'https',
         hostname: '**',
         pathname: '/ipfs/**',
       },
+      // Federation: any HTTP instance serving /ipfs/ paths (for dev/test federations)
       {
-        protocol: 'https',
+        protocol: 'http',
         hostname: '**',
         pathname: '/ipfs/**',
       },

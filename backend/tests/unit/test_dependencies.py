@@ -61,6 +61,9 @@ def test_get_inbox_processor_returns_processor() -> None:
         inbox_repo=AsyncMock(),
         http_client=MagicMock(),
         moderation_repo=AsyncMock(),
+        notification_repo=AsyncMock(),
+        comment_repo=AsyncMock(),
+        delivery_queue=MagicMock(),
     )
     assert isinstance(result, InboxProcessor)
 

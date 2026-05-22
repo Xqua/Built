@@ -4,12 +4,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
-from sqlalchemy import func, select
 
-from built.infrastructure.db.models import ActorORM, ModelORM
 from built.interface.dependencies.actors import WebFingerServiceDep
 from built.interface.dependencies.config import settings
-from built.interface.dependencies.db import DatabaseDep
+from built.interface.dependencies.db import ActorRepoDep, ModelRepoDep
 from built.interface.schemas.nodeinfo import NodeInfoResponse, NodeInfoSoftware, NodeInfoUsage
 
 # /.well-known/* endpoints are exempt from content negotiation middleware.
@@ -161,14 +159,10 @@ async def host_meta() -> Response:
         },
     },
 )
-async def nodeinfo_21(db: DatabaseDep) -> NodeInfoResponse:
-    actor_count_result = await db.execute(
-        select(func.count()).select_from(ActorORM).where(ActorORM.is_local.is_(True))
-    )
-    actor_count: int = actor_count_result.scalar_one()
-
-    post_count_result = await db.execute(select(func.count()).select_from(ModelORM))
-    post_count: int = post_count_result.scalar_one()
+async def nodeinfo_21(actor_repo: ActorRepoDep, model_repo: ModelRepoDep) -> NodeInfoResponse:
+    actor_count = await actor_repo.count_local_actors()
+    post_count = await model_repo.count_local_published_versions()
+    peer_count = await actor_repo.count_remote_peers()
 
     return NodeInfoResponse(
         version="2.1",
@@ -177,6 +171,8 @@ async def nodeinfo_21(db: DatabaseDep) -> NodeInfoResponse:
         usage=NodeInfoUsage(
             users={"total": actor_count, "activeMonth": actor_count, "activeHalfyear": actor_count},
             localPosts=post_count,
+            localComments=0,
         ),
         openRegistrations=True,
+        metadata={"peerCount": peer_count},
     )

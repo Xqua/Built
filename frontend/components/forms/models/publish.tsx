@@ -118,9 +118,9 @@ export function FormModelPublish({ file, onSubmit }: Props) {
   return (
     <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-5">
       {/* File info banner */}
-      <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
-        <UploadIcon className="size-4 shrink-0 text-muted-foreground" />
-        <span className="flex-1 truncate text-foreground">{file.name}</span>
+      <div className="flex items-center gap-2 rounded-lg border border-rule bg-paper-2/40 px-3 py-2 text-sm">
+        <UploadIcon className="size-4 shrink-0 text-ink-3" />
+        <span className="flex-1 truncate text-ink">{file.name}</span>
         <Badge variant="secondary">{format}</Badge>
       </div>
 
@@ -193,13 +193,13 @@ export function FormModelPublish({ file, onSubmit }: Props) {
         <input type="hidden" {...register('tags')} />
         <div
           className={cn(
-            'flex min-h-8 w-full flex-wrap gap-1.5 rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-sm transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50',
+            'flex min-h-8 w-full flex-wrap gap-1.5 rounded-lg border border-rule bg-transparent px-2.5 py-1.5 text-sm transition-colors focus-within:border-steel focus-within:ring-3 focus-within:ring-steel/50',
           )}
         >
           {tags.map((tag) => (
             <span
               key={tag}
-              className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground"
+              className="inline-flex items-center gap-1 rounded bg-paper-2 px-2 py-0.5 text-xs font-medium text-ink"
             >
               {tag}
               <button
@@ -218,7 +218,7 @@ export function FormModelPublish({ file, onSubmit }: Props) {
               type="text"
               value={tagInput}
               placeholder={tags.length === 0 ? copy.models.tagsPlaceholder : ''}
-              className="min-w-24 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              className="min-w-24 flex-1 bg-transparent text-sm outline-none placeholder:text-ink-3"
               onChange={(e) => setTagInput(e.target.value)}
               onKeyDown={handleTagKeyDown}
               onBlur={() => {

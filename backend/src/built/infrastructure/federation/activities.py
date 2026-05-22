@@ -4,6 +4,7 @@ Each function returns a JSON-encoded string ready for delivery.  No I/O.
 """
 
 import json
+import time
 
 from built.infrastructure.db.models import ActorORM, BuildORM
 
@@ -87,6 +88,47 @@ def build_follow_activity(
     return json.dumps(activity)
 
 
+def build_update_person_activity(
+    actor_orm: ActorORM,
+    instance_domain: str,
+) -> str:
+    """Build an Update(Person) activity for broadcasting profile changes. Returns JSON string."""
+    actor_url = actor_orm.id
+    person_ap: dict[str, object] = {
+        "@context": [
+            "https://www.w3.org/ns/activitystreams",
+            f"https://{instance_domain}/ns/v1",
+        ],
+        "type": "Person",
+        "id": actor_url,
+        "url": actor_url,
+        "name": actor_orm.display_name,
+        "preferredUsername": actor_orm.username,
+        "summary": actor_orm.bio or "",
+        "inbox": actor_orm.inbox_url,
+        "outbox": actor_orm.outbox_url,
+        "followers": actor_orm.followers_url,
+        "following": actor_orm.following_url,
+        "publicKey": {
+            "id": f"{actor_url}#main-key",
+            "owner": actor_url,
+            "publicKeyPem": actor_orm.public_key_pem,
+        },
+    }
+    activity: dict[str, object] = {
+        "@context": [
+            "https://www.w3.org/ns/activitystreams",
+            f"https://{instance_domain}/ns/v1",
+        ],
+        "type": "Update",
+        "id": f"{actor_url}#update-{int(time.time())}",
+        "actor": actor_url,
+        "to": ["https://www.w3.org/ns/activitystreams#Public"],
+        "object": person_ap,
+    }
+    return json.dumps(activity)
+
+
 def build_accept_activity(
     actor_orm: ActorORM,
     follow_activity: dict[str, object],
@@ -99,5 +141,18 @@ def build_accept_activity(
         "id": activity_id,
         "actor": actor_orm.id,
         "object": follow_activity,
+    }
+    return json.dumps(activity)
+
+
+def build_delete_person_activity(actor_url: str) -> str:
+    """Build a Delete(Person) Tombstone activity for account deletion. Returns JSON string."""
+    activity: dict[str, object] = {
+        "@context": "https://www.w3.org/ns/activitystreams",
+        "type": "Delete",
+        "id": f"{actor_url}#delete",
+        "actor": actor_url,
+        "to": ["https://www.w3.org/ns/activitystreams#Public"],
+        "object": {"type": "Tombstone", "id": actor_url},
     }
     return json.dumps(activity)

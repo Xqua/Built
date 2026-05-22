@@ -46,8 +46,11 @@ class PersonREST(BaseModel):
     bio: str | None = Field(default=None)
     avatar_url: str | None = Field(default=None)
     model_count: int = Field(...)
+    build_count: int = Field(default=0)
+    remix_count: int = Field(default=0)
     follower_count: int = Field(...)
     following_count: int = Field(...)
+    is_following: bool | None = Field(default=None)
     joined_at: datetime = Field(...)
 
 

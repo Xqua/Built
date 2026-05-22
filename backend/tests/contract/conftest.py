@@ -28,6 +28,7 @@ os.environ.setdefault("REDIS_URL", "redis://localhost")
 os.environ.setdefault("KUBO_API_URL", "http://localhost:5001")
 os.environ.setdefault("KUBO_GATEWAY_URL", "http://localhost:8080")
 os.environ.setdefault("SECRET_KEY", "test-secret-for-contract")
+os.environ.setdefault("ADMIN_TOKEN", "contract-test-admin-token")
 os.environ.setdefault("DEBUG", "true")  # enables http:// base_url
 
 
@@ -103,6 +104,8 @@ def _make_fake_model_orm():  # type: ignore[no-untyped-def]
         description="A fully parametric shelf bracket.",
         format="FCStd",
         license="CC-BY-4.0",
+        is_parametric=True,
+        status="published",
         created_at=now,
         deleted_at=None,
     )
@@ -167,11 +170,14 @@ def _make_fake_model_repo():  # type: ignore[no-untyped-def]
         return version
 
     async def _search(  # type: ignore[no-untyped-def]
-        query: str,
+        query: str | None,
         format: str | None,
         license: str | None,
         limit: int,
         cursor: str | None,
+        has_builds: bool = False,
+        has_remixes: bool = False,
+        parametric: bool = False,
     ) -> tuple[list[object], int]:
         return [], 0
 
@@ -215,6 +221,12 @@ def _make_fake_model_repo():  # type: ignore[no-untyped-def]
     repo.list_builds_by_actor.return_value = []
     repo.list_pins_by_actor.return_value = []
     repo.get_build_by_id.side_effect = _get_build_by_id
+    repo.get_latest_version_ids_batch.return_value = {}
+    repo.get_thumbnail_cids_batch.return_value = {}
+    repo.get_counts_batch.return_value = {}
+    repo.list_drafts_by_author.return_value = []
+    repo.get_lineage_parent_with_details.return_value = None
+    repo.get_lineage_children.return_value = []
     return repo
 
 
@@ -239,6 +251,16 @@ def _make_fake_db_session():  # type: ignore[no-untyped-def]
     result.scalar_one.return_value = 0
     session.execute.return_value = result
     return session
+
+
+def _make_fake_feeds_repo():  # type: ignore[no-untyped-def]
+    """FeedsRepository stub — returns empty lists for all feed queries."""
+    repo = AsyncMock()
+    repo.list_recent_builds.return_value = ([], None)
+    repo.list_follow_suggestions.return_value = []
+    repo.list_trending_tags.return_value = []
+    repo.list_timeline.return_value = ([], None)
+    return repo
 
 
 def _make_fake_inbox_handler():  # type: ignore[no-untyped-def]
@@ -274,6 +296,7 @@ def app():  # type: ignore[no-untyped-def]
     from built.interface.dependencies.db import (
         get_actor_repository,
         get_db,
+        get_feeds_repository,
         get_inbox_repository,
         get_model_repository,
     )
@@ -293,6 +316,9 @@ def app():  # type: ignore[no-untyped-def]
     async def _fake_get_inbox_repo():  # type: ignore[return]
         yield _make_fake_inbox_repo()
 
+    async def _fake_get_feeds_repo():  # type: ignore[return]
+        yield _make_fake_feeds_repo()
+
     def _fake_get_http_client() -> httpx.AsyncClient:
         return httpx.AsyncClient()
 
@@ -306,6 +332,7 @@ def app():  # type: ignore[no-untyped-def]
     application.dependency_overrides[get_actor_repository] = _fake_get_actor_repo
     application.dependency_overrides[get_model_repository] = _fake_get_model_repo
     application.dependency_overrides[get_inbox_repository] = _fake_get_inbox_repo
+    application.dependency_overrides[get_feeds_repository] = _fake_get_feeds_repo
     application.dependency_overrides[get_http_client] = _fake_get_http_client
     application.dependency_overrides[get_inbox_handler_service] = _fake_get_inbox_handler
     application.dependency_overrides[get_current_actor_id] = _fake_get_current_actor_id

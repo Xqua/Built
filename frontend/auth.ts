@@ -11,7 +11,7 @@ import { signup, login } from '@built/client'
 // rule (only lib/sdk.ts imports @built/client) applies to feature code;
 // auth infrastructure is explicitly exempt.
 
-const builtApiUrl = process.env.NEXT_PUBLIC_BUILT_API_URL ?? 'http://localhost:8001'
+const builtApiUrl = process.env.NEXT_PUBLIC_BUILT_API_URL ?? 'http://a.built.local:8080'
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [

@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 
-const BASE_URL = process.env.NEXT_PUBLIC_BUILT_API_URL ?? 'http://localhost:8001'
+const BASE_URL = process.env.NEXT_PUBLIC_BUILT_API_URL ?? 'http://a.built.local:8080'
 
 export async function createTestUser(request: APIRequestContext, suffix: string) {
   const username = `e2etest${suffix}`

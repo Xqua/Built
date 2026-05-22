@@ -3,8 +3,7 @@
 // The canonical display URL is /@username/slug but Next.js routes cannot use '@' as a folder prefix.
 // We normalise the param here so both /username/slug and /@username/slug work correctly.
 import type { Metadata } from 'next'
-import { getModel, getActorJson } from '@built/client'
-import { baseUrl } from '@/lib/sdk'
+import { getModel, getActorJson } from '@/lib/sdk'
 import { getSessionToken } from '@/lib/auth'
 import { auth } from '@/auth'
 import { ModelDetailClient } from './client'
@@ -18,7 +17,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const username = rawUsername.replace(/^@/, '')
 
   try {
-    const { data: model } = await getModel(baseUrl, username, slug)
+    const { data: model } = await getModel(username, slug)
     if (!model) return { title: 'Model — Built' }
     const name = String(model.name ?? slug)
     const description = String(model.description ?? '')
@@ -54,14 +53,14 @@ export default async function ModelDetailPage({ params }: PageProps) {
   const builderUsername = session?.builtUsername ?? session?.user?.name ?? undefined
 
   try {
-    const { data } = await getModel(baseUrl, username, slug)
+    const { data } = await getModel(username, slug)
     initialModel = data ?? null
   } catch {
     // Backend unreachable — client will refetch
   }
 
   try {
-    const { data } = await getActorJson(username, baseUrl)
+    const { data } = await getActorJson(username)
     initialActor = data ?? null
   } catch {
     // Backend unreachable at build time — client will refetch

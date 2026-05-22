@@ -70,18 +70,25 @@ class ModelPublishService:
         filename: str,
         derived_from_url: str | None = None,
         thumbnail_cid: str | None = None,
+        status: str = "published",
+        specs: dict[str, object] | None = None,
+        changelog: str | None = None,
+        visibility: str = "public",
+        slug_override: str | None = None,
     ) -> tuple[_ModelLike, _ModelVersionLike]:
         """
         Create a new model with its first version.
 
         author_id is the full AP actor URI (e.g. https://built.club/users/leo).
         derived_from_url is set when creating a remix of another model.
+        slug_override pins the URL slug verbatim (after _slugify normalisation);
+        when omitted, slug is derived from request.name.
         Caller is responsible for committing the session.
         """
         if self._model_factory is None or self._version_factory is None:
             raise RuntimeError("model_factory and version_factory must be configured")
 
-        slug = _slugify(request.name)
+        slug = _slugify(slug_override) if slug_override else _slugify(request.name)
 
         existing = await self._repo.get_by_author_slug(author_id, slug)
         if existing is not None:
@@ -104,6 +111,8 @@ class ModelPublishService:
             description=request.description,
             format=request.format,
             license=request.license,
+            is_parametric=request.is_parametric,
+            status=status,
         )
         model = await self._repo.create(model)
 
@@ -117,7 +126,9 @@ class ModelPublishService:
             media_type=media_type,
             thumbnail_cid=thumbnail_cid,
             derived_from_url=derived_from_url,
-            changelog=None,
+            changelog=changelog,
+            specs=specs,
+            visibility=visibility,
         )
         version = await self._repo.create_version(version)
 
@@ -294,6 +305,7 @@ class ModelPublishService:
         version: _ModelVersionLike,
         build_count: int,
         pin_count: int,
+        tags: list[str] | None = None,
     ) -> ModelVersionREST:
         """Build REST JSON representation."""
         username = model.author_id.rstrip("/").rsplit("/", 1)[-1]
@@ -315,9 +327,14 @@ class ModelPublishService:
             file_size=version.file_size,
             content_hash=version.content_hash,
             thumbnail_url=thumbnail_url,
+            description=model.description or None,
+            tags=tags or [],
+            is_parametric=model.is_parametric,
             build_count=build_count,
             pin_count=pin_count,
             remix_count=0,
             published_at=version.published_at,
             derived_from=version.derived_from_url,
+            status=model.status,
+            specs=getattr(version, "specs", None),
         )

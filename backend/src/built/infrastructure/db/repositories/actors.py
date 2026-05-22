@@ -41,6 +41,18 @@ class ActorRepository:
         )
         return result.scalar_one_or_none()
 
+    async def get_by_username_any(self, username: str) -> ActorORM | None:
+        """Return an actor by username, preferring local. Allows the profile
+        endpoint to resolve remote-authored actors that have been materialised
+        as shadow rows via federation."""
+        result = await self.session.execute(
+            select(ActorORM)
+            .where(ActorORM.username == username)
+            .order_by(ActorORM.is_local.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
     async def create(self, actor: ActorORM) -> ActorORM:
         self.session.add(actor)
         await self.session.flush()
@@ -94,6 +106,24 @@ class ActorRepository:
         await self.session.flush()
         await self.session.refresh(follow)
         return follow
+
+    async def record_follow(
+        self, follower_id: str, following_id: str, activity_id: str
+    ) -> bool:
+        """Idempotently record a follow relationship. Returns True if a new row
+        was inserted, False if the follow already existed. Used by the local
+        POST /follow handler to avoid the AP roundtrip delay before the row
+        appears in the DB."""
+        if await self.is_following(follower_id, following_id):
+            return False
+        await self.add_follow(
+            FollowORM(
+                follower_id=follower_id,
+                following_id=following_id,
+                activity_id=activity_id,
+            )
+        )
+        return True
 
     async def remove_follow(self, follower_id: str, following_id: str) -> None:
         result = await self.session.execute(

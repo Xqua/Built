@@ -45,7 +45,7 @@ export function CardModelDetailHeader({ model, actor }: Props) {
         </Avatar>
         <Link
           href={ROUTES.actorProfile(username)}
-          className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+          className="text-sm text-ink-3 hover:text-ink transition-colors"
         >
           @{username}
         </Link>
@@ -69,7 +69,7 @@ export function CardModelDetailHeader({ model, actor }: Props) {
       </div>
 
       {/* Stats row */}
-      <div className="flex items-center gap-4 text-sm text-muted-foreground">
+      <div className="flex items-center gap-4 text-sm text-ink-3">
         {buildCount > 0 && (
           <span>{copy.models.buildCount(buildCount)}</span>
         )}

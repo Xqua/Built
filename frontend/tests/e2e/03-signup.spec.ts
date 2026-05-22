@@ -31,7 +31,7 @@ test.describe('Step 3 — Sign up', () => {
     const suffix = `su${Date.now().toString().slice(-8)}`
     const username = `e2etest${suffix}`
     const password = 'TestPassword123!'
-    await request.post('http://localhost:8001/auth/signup', {
+    await request.post('http://a.built.local:8080/auth/signup', {
       data: { username, display_name: `E2E ${suffix}`, password },
     })
 

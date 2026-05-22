@@ -15,7 +15,7 @@ export default function ModelViewerImpl({ fileUrl, thumbnailUrl }: Props) {
       width="100%"
       height="100%"
       className="relative w-full overflow-hidden rounded-xl"
-      background="#18181b"
+      background="#f2ede3"
       showControls
       onError={() => {
         // If the 3D viewer fails and a thumbnail is available, the parent

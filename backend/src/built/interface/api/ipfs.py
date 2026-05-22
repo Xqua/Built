@@ -1,11 +1,49 @@
 import httpx
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import Response
+from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel
 
 from built.interface.dependencies.actors import HttpClientDep
+from built.interface.dependencies.auth import CurrentActorDep
 from built.interface.dependencies.config import settings
+from built.interface.dependencies.models import KuboClientDep
 
 router = APIRouter(prefix="/ipfs", tags=["storage"])
+
+
+class UploadResponse(BaseModel):
+    cid: str
+    url: str
+
+
+@router.post(
+    "/add",
+    response_model=UploadResponse,
+    status_code=201,
+    summary="Upload a file to IPFS",
+    description="Upload any file (photo, attachment) to the local kubo node. Returns the CID and public gateway URL. Requires authentication.",
+    responses={
+        401: {"description": "Session token absent or invalid"},
+        413: {"description": "File too large"},
+    },
+)
+async def upload_to_ipfs(
+    file: UploadFile,
+    kubo: KuboClientDep,
+    _current_actor: CurrentActorDep,  # auth guard only
+) -> JSONResponse:
+    MAX_BYTES = 20 * 1024 * 1024  # 20 MB
+    data = await file.read()
+    if len(data) > MAX_BYTES:
+        raise HTTPException(status_code=413, detail="File exceeds 20 MB limit")
+
+    cid = await kubo.add(data, file.filename or "upload")
+    await kubo.pin_add(cid)
+    url = kubo.gateway_url_for(cid)
+    return JSONResponse(
+        content={"cid": cid, "url": url},
+        status_code=201,
+    )
 
 
 @router.get(

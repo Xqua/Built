@@ -25,10 +25,11 @@ interface Props {
   authorUsername: string
   modelSlug: string
   pinCount: number
+  pinned?: boolean
   token: string | undefined
 }
 
-export function ButtonModelPin({ authorUsername, modelSlug, pinCount, token }: Props) {
+export function ButtonModelPin({ authorUsername, modelSlug, pinCount, pinned = false, token }: Props) {
   const { mutate: pin, isPending } = usePinModel()
 
   if (!token) {
@@ -43,13 +44,14 @@ export function ButtonModelPin({ authorUsername, modelSlug, pinCount, token }: P
 
   return (
     <Button
-      variant="outline"
+      variant={pinned ? 'default' : 'outline'}
       size="sm"
       disabled={isPending}
       aria-label={copy.models.pinAriaLabel}
+      aria-pressed={pinned}
       onClick={() => {
         if (isPending) return
-        pin({ authorUsername, modelSlug, token })
+        pin({ authorUsername, modelSlug, token, currentlyPinned: pinned })
       }}
     >
       <PinIcon className="size-3.5" />

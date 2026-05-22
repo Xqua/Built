@@ -12,6 +12,7 @@ from built.application.federation.activities import (
     build_built_activity,
     build_create_activity,
     build_follow_activity,
+    build_like_activity,
 )
 
 DOMAIN = "built.test"
@@ -93,6 +94,8 @@ class TestBuildCreateActivity:
 
 
 class TestBuildBuiltActivity:
+    BASE_URL = f"https://{DOMAIN}"
+
     def _build(
         self,
         *,
@@ -107,6 +110,7 @@ class TestBuildBuiltActivity:
             model_url=MODEL_URL,
             activity_id=ACTIVITY_ID,
             instance_domain=DOMAIN,
+            base_url=self.BASE_URL,
             photo_cid=photo_cid,
             material=material,
             machine=machine,
@@ -126,7 +130,7 @@ class TestBuildBuiltActivity:
         data = self._build()
         assert data["inReplyTo"] == MODEL_URL
 
-    def test_attachment_is_empty_list(self) -> None:
+    def test_attachment_is_empty_when_no_photo(self) -> None:
         data = self._build()
         assert data["attachment"] == []
 
@@ -138,18 +142,37 @@ class TestBuildBuiltActivity:
         data = self._build()
         assert FOLLOWERS_URL in data["cc"]
 
-    def test_default_content_fallback(self) -> None:
+    def test_default_content_is_html(self) -> None:
         data = self._build()
-        assert "Built:" in data["content"]
-        assert MODEL_URL in data["content"]
+        content = str(data["content"])
+        assert content.startswith("<p>")
+        assert MODEL_URL in content
 
-    def test_photo_cid_adds_photo_field(self) -> None:
+    def test_photo_cid_adds_https_attachment(self) -> None:
+        """FED-3: attachment must use HTTPS gateway URL, not ipfs://."""
         data = self._build(photo_cid="bafyTHUMB")
-        assert data["photo"] == "ipfs://bafyTHUMB"
+        attachments = data["attachment"]
+        assert isinstance(attachments, list)
+        assert len(attachments) == 1
+        att = attachments[0]
+        assert isinstance(att, dict)
+        url = att["url"]
+        assert url.startswith("https://"), f"attachment URL must be HTTPS, got: {url}"
+        assert "bafyTHUMB" in url
+        assert "ipfs://" not in url
 
-    def test_no_photo_cid_omits_photo_field(self) -> None:
+    def test_no_photo_cid_empty_attachment(self) -> None:
         data = self._build()
-        assert "photo" not in data
+        assert data["attachment"] == []
+
+    def test_tag_contains_built_hashtag(self) -> None:
+        """FED-3: tag array must contain #built hashtag for discoverability."""
+        data = self._build()
+        tags = data["tag"]
+        assert isinstance(tags, list)
+        assert len(tags) >= 1
+        tag_names = [t["name"] for t in tags]
+        assert "#built" in tag_names
 
     def test_material_is_included(self) -> None:
         data = self._build(material="PLA")
@@ -159,13 +182,13 @@ class TestBuildBuiltActivity:
         data = self._build(machine="Prusa i3")
         assert data["machine"] == "Prusa i3"
 
-    def test_notes_override_content(self) -> None:
+    def test_notes_set_in_content_html(self) -> None:
         data = self._build(notes="Great print!")
-        assert data["content"] == "Great print!"
+        assert "Great print!" in str(data["content"])
 
     def test_no_notes_uses_default_content(self) -> None:
         data = self._build()
-        assert "Built:" in str(data["content"])
+        assert MODEL_URL in str(data["content"])
 
 
 # ---------------------------------------------------------------------------
@@ -197,6 +220,49 @@ class TestBuildFollowActivity:
     def test_id_is_activity_id(self) -> None:
         data = self._build()
         assert data["id"] == ACTIVITY_ID
+
+
+# ---------------------------------------------------------------------------
+# build_like_activity
+# ---------------------------------------------------------------------------
+
+
+class TestBuildLikeActivity:
+    """Pin activities must be federated as Like — spec §8 (FED-3)."""
+
+    def _build(self) -> dict[str, object]:
+        raw = build_like_activity(
+            actor_id=ACTOR_ID,
+            actor_followers_url=FOLLOWERS_URL,
+            object_uri=MODEL_URL,
+            activity_id=ACTIVITY_ID,
+        )
+        return json.loads(raw)  # type: ignore[return-value]
+
+    def test_type_is_like(self) -> None:
+        """Pin must federate as Like — not 'Pin' or any other type."""
+        data = self._build()
+        assert data["type"] == "Like"
+
+    def test_actor_matches(self) -> None:
+        data = self._build()
+        assert data["actor"] == ACTOR_ID
+
+    def test_object_is_model_uri(self) -> None:
+        data = self._build()
+        assert data["object"] == MODEL_URL
+
+    def test_id_is_activity_id(self) -> None:
+        data = self._build()
+        assert data["id"] == ACTIVITY_ID
+
+    def test_to_is_public(self) -> None:
+        data = self._build()
+        assert "https://www.w3.org/ns/activitystreams#Public" in data["to"]
+
+    def test_cc_contains_followers(self) -> None:
+        data = self._build()
+        assert FOLLOWERS_URL in data["cc"]
 
 
 # ---------------------------------------------------------------------------

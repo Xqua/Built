@@ -1,3 +1,4 @@
+// use client: base-ui Select requires browser context for popover positioning
 "use client"
 
 import * as React from "react"

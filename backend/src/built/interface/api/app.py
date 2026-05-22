@@ -12,8 +12,12 @@ from sqlalchemy import text
 from starlette.exceptions import HTTPException
 
 from built.interface.api.activities import router as activities_router
-from built.interface.api.actors import router as actors_router
+from built.interface.api.actors import admin_router, router as actors_router
 from built.interface.api.auth import router as auth_router
+from built.interface.api.collections import browse_router as collections_browse_router
+from built.interface.api.collections import router as collections_router
+from built.interface.api.feeds import router as feeds_router
+from built.interface.api.notifications import router as notifications_router
 from built.interface.api.errors import (
     generic_exception_handler,
     http_exception_handler,
@@ -21,6 +25,7 @@ from built.interface.api.errors import (
 )
 from built.interface.api.health import router as health_router
 from built.interface.api.ipfs import router as ipfs_router
+from built.interface.api.moderation import router as moderation_router
 from built.interface.api.models import router as models_router
 from built.interface.api.objects import router as objects_router
 from built.interface.api.search import router as search_router
@@ -174,8 +179,12 @@ def create_app() -> FastAPI:
 
     # Actor routes must be registered before model routes to ensure that
     # /users/{username} is matched before /users/{username}/{model_slug}.
+    # Collections must be registered before models because /users/{username}/collections/{slug}
+    # would otherwise be matched by the dynamic /users/{username}/{model_slug} pattern.
     # FastAPI evaluates routes in registration order for ambiguous path patterns.
     app.include_router(actors_router)
+    app.include_router(collections_browse_router)
+    app.include_router(collections_router)
     app.include_router(models_router)
 
     app.include_router(activities_router)
@@ -186,8 +195,12 @@ def create_app() -> FastAPI:
     app.include_router(nodeinfo_router)
 
     app.include_router(ipfs_router)
+    app.include_router(moderation_router)
     app.include_router(search_router)
+    app.include_router(feeds_router)
     app.include_router(auth_router)
+    app.include_router(notifications_router)
+    app.include_router(admin_router)
 
     # Detailed health endpoint — reports each dependency status independently.
     @app.get(

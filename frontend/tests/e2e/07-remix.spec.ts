@@ -1,6 +1,6 @@
 // NOTE: The "Remix" link on model detail pages is only rendered after the
 // client-side useModel() query resolves. In this local dev setup, the backend
-// at http://localhost:8001 does not send CORS headers for browser requests
+// at http://a.built.local:8080 does not send CORS headers for browser requests
 // from http://localhost:3000, so useModel() always returns null and the model
 // detail content (including the Remix link) is never shown. The remix PAGE
 // itself is tested directly, and the remix backend endpoint is verified via API.
@@ -113,7 +113,7 @@ test.describe('Step 7 — Remix', () => {
     const fileContent = Buffer.from(`FakeRemixContent${UNIQUE}`)
 
     const res = await request.post(
-      `http://localhost:8001/users/${maker.username}/${slug}/remix`,
+      `http://a.built.local:8080/users/${maker.username}/${slug}/remix`,
       {
         headers: { Authorization: `Bearer ${remixer.token}` },
         multipart: {

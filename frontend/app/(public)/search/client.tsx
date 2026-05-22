@@ -11,6 +11,7 @@ import { Eyebrow } from '@/components/ui/eyebrow'
 import { AppliedChip } from '@/components/ui/filter-chip'
 import { FilterGroup, FilterRow, FilterToggle, ViewToggle } from '@/components/sheets/search/filters'
 import { SearchLandingClient } from './client-landing'
+import Image from 'next/image'
 import { ROUTES, MODEL_FORMATS, SPDX_COMMON } from '@/lib/constants'
 import { copy } from '@/lib/copy'
 
@@ -53,11 +54,13 @@ function MakerCard({ item }: { item: Record<string, unknown> }) {
   const username = item.username as string
   const displayName = item.display_name as string
   const bio = item.bio as string | null
-  const avatarUrl = item.avatar_url as string | null
+  const avatarUrl = typeof item.avatar_url === 'string' && item.avatar_url ? item.avatar_url : null
   return (
     <a href={`/${username}`} className="flex items-start gap-3 p-4 border border-rule rounded bg-paper hover:border-steel transition-colors">
       {avatarUrl ? (
-        <img src={avatarUrl} alt={displayName} className="w-10 h-10 rounded-full object-cover flex-shrink-0" />
+        <div className="relative size-10 rounded-full overflow-hidden shrink-0">
+          <Image src={avatarUrl} alt={displayName} fill unoptimized className="object-cover" sizes="40px" />
+        </div>
       ) : (
         <div className="w-10 h-10 rounded-full bg-rule flex-shrink-0 flex items-center justify-center font-mono text-[13px] text-ink-3">
           {username.slice(0, 2).toUpperCase()}
@@ -80,12 +83,12 @@ function BuildCard({ item }: { item: Record<string, unknown> }) {
   const material = item.material as string | null
   const machine = item.machine as string | null
   const notes = item.notes as string | null
-  const photoUrl = item.photo_url as string | null
+  const photoUrl = typeof item.photo_url === 'string' && item.photo_url ? item.photo_url : null
   return (
     <a href={modelUrl} className="border border-rule rounded bg-paper overflow-hidden hover:border-steel transition-colors block">
       {photoUrl ? (
-        <div className="aspect-[4/3] bg-rule overflow-hidden">
-          <img src={photoUrl} alt={modelTitle} className="w-full h-full object-cover" />
+        <div className="relative aspect-4/3 bg-rule overflow-hidden">
+          <Image src={photoUrl} alt={modelTitle} fill unoptimized className="object-cover" sizes="(min-width: 640px) 33vw, 100vw" />
         </div>
       ) : (
         <div className="aspect-[4/3] bg-rule flex items-center justify-center">

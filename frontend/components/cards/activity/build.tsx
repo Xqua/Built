@@ -1,5 +1,5 @@
 import Image from 'next/image'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Avatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 
@@ -10,7 +10,8 @@ export interface BuildItem {
   material: string | null
   machine: string | null
   notes: string | null
-  photo_url: string | null
+  photo_url: string | null       // legacy first photo
+  photo_urls?: string[]          // all photos (preferred)
   created_at: string
 }
 
@@ -38,29 +39,37 @@ interface Props {
 }
 
 export function CardBuildActivity({ build }: Props) {
-  const { builder_username, notes, material, machine, photo_url, created_at } = build
+  const { builder_username, notes, material, machine, created_at } = build
+  // Prefer photo_urls array, fall back to legacy photo_url
+  const allUrls = (build.photo_urls?.length ? build.photo_urls : build.photo_url ? [build.photo_url] : [])
+    .filter((u): u is string => !!u)
 
   return (
-    <Card size="sm" className="overflow-hidden">
-      {photo_url && (
-        <div className="relative w-full" style={{ aspectRatio: '4/3' }}>
-          <Image
-            src={photo_url}
-            alt={`Build photo by @${builder_username}`}
-            fill
-            className="object-cover"
-            sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
-          />
+    <Card className="overflow-hidden">
+      {allUrls.length > 0 && (
+        <div className={`grid gap-px bg-rule ${allUrls.length === 1 ? 'grid-cols-1' : allUrls.length === 2 ? 'grid-cols-2' : 'grid-cols-2'}`}>
+          {allUrls.slice(0, 4).map((url, i) => (
+            <div key={i} className="relative w-full" style={{ aspectRatio: allUrls.length === 1 ? '4/3' : '1/1' }}>
+              <Image
+                src={url}
+                alt={`Build photo ${i + 1} by @${builder_username}`}
+                fill
+                unoptimized
+                className="object-cover"
+                sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+              />
+            </div>
+          ))}
         </div>
       )}
 
       <CardHeader>
         <div className="flex items-center gap-2">
           <Avatar size="sm">
-            <AvatarFallback>{getInitials(builder_username)}</AvatarFallback>
+            {getInitials(builder_username)}
           </Avatar>
           <p className="text-sm font-medium">
-            <span className="text-muted-foreground">@{builder_username}</span>
+            <span className="text-ink-3">@{builder_username}</span>
             {' built this'}
           </p>
         </div>
@@ -68,7 +77,7 @@ export function CardBuildActivity({ build }: Props) {
 
       <CardContent className="space-y-2">
         {notes && (
-          <p className="text-sm text-muted-foreground line-clamp-3">{notes}</p>
+          <p className="text-sm text-ink-3 line-clamp-3">{notes}</p>
         )}
 
         {(material || machine) && (
@@ -86,7 +95,7 @@ export function CardBuildActivity({ build }: Props) {
           </div>
         )}
 
-        <p className="text-xs text-muted-foreground">{relativeTime(created_at)}</p>
+        <p className="text-xs text-ink-3">{relativeTime(created_at)}</p>
       </CardContent>
     </Card>
   )

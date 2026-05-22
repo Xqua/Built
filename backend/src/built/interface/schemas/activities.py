@@ -107,7 +107,9 @@ class BuiltRequest(BaseModel):
     machine: str | None = None
     notes: str | None = None
     photo_cid: str | None = None
-    """Optional IPFS CID of a build photo. Must be a bare CID (no ipfs:// prefix)."""
+    """Legacy single-photo CID. Prefer photo_cids for new submissions."""
+    photo_cids: list[str] = []
+    """Up to 4 IPFS CIDs for build photos. Bare CIDs, no ipfs:// prefix."""
 
 
 # Union type for inbox POST parsing — ordered from most-specific to least-specific

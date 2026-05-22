@@ -28,12 +28,25 @@ export default async function RemixPage({ params }: PageProps) {
 
   let parentName = slug
   let parentLicense = 'CC-BY-SA-4.0'
+  let parentDescription = ''
+  let parentVersion = 1
+  let parentTags: string[] = []
+  let parentFormat = 'FCStd'
+  let parentFileSize = 0
+  let parentContentHash = ''
 
   try {
     const { data } = await getModel(username, slug)
     if (data) {
-      parentName = String(data.name ?? slug)
-      parentLicense = String(data.license ?? 'CC-BY-SA-4.0')
+      const d = data as Record<string, unknown>
+      parentName = String(d.name ?? slug)
+      parentLicense = String(d.license ?? 'CC-BY-SA-4.0')
+      parentDescription = String(d.description ?? '')
+      parentVersion = Number(d.version ?? 1)
+      parentFormat = String(d.format ?? 'FCStd')
+      parentFileSize = Number(d.file_size ?? 0)
+      parentContentHash = String(d.content_hash ?? '')
+      if (Array.isArray(d.tags)) parentTags = (d.tags as unknown[]).map(String)
     }
   } catch {
     // Backend unreachable — proceed with fallback values
@@ -45,6 +58,12 @@ export default async function RemixPage({ params }: PageProps) {
       parentSlug={slug}
       parentName={parentName}
       parentLicense={parentLicense}
+      parentDescription={parentDescription}
+      parentVersion={parentVersion}
+      parentTags={parentTags}
+      parentFormat={parentFormat}
+      parentFileSize={parentFileSize}
+      parentContentHash={parentContentHash}
       token={token}
       builderUsername={builderUsername}
     />

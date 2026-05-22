@@ -1,8 +1,10 @@
-// uses browser events (onClick, onSubmit), useState for form fields and loading state
+// uses browser events (onClick, onSubmit), react-hook-form for credentials form
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { signIn } from 'next-auth/react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -23,30 +25,30 @@ function GitHubIcon({ className }: { className?: string }) {
   )
 }
 
-export function SignInClient() {
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
+const credentialsSchema = z.object({
+  username: z.string().min(1, 'Username is required'),
+  password: z.string().min(1, 'Password is required'),
+})
 
-  async function handleCredentialsSignIn(e: React.FormEvent) {
-    e.preventDefault()
-    setError('')
-    setLoading(true)
-    try {
-      const result = await signIn('credentials', {
-        username,
-        password,
-        callbackUrl: ROUTES.home,
-        redirect: false,
-      })
-      if (result?.error) {
-        setError('Invalid username or password.')
-      } else if (result?.url) {
-        window.location.href = result.url
-      }
-    } finally {
-      setLoading(false)
+type CredentialsValues = z.infer<typeof credentialsSchema>
+
+export function SignInClient() {
+  const form = useForm<CredentialsValues>({
+    resolver: zodResolver(credentialsSchema),
+    defaultValues: { username: '', password: '' },
+  })
+
+  async function onSubmit(values: CredentialsValues) {
+    const result = await signIn('credentials', {
+      username: values.username,
+      password: values.password,
+      callbackUrl: ROUTES.home,
+      redirect: false,
+    })
+    if (result?.error) {
+      form.setError('root', { message: 'Invalid username or password.' })
+    } else if (result?.url) {
+      window.location.href = result.url
     }
   }
 
@@ -55,10 +57,10 @@ export function SignInClient() {
       <div className="w-full max-w-sm space-y-8">
         {/* Heading */}
         <div className="text-center space-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">
             Sign in to Built
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-ink-3">
             Share, remix, and build on FreeCAD models.
           </p>
         </div>
@@ -78,58 +80,60 @@ export function SignInClient() {
         {/* Separator */}
         <div className="flex items-center gap-3">
           <div className="flex-1 h-px bg-border" />
-          <span className="text-xs text-muted-foreground">or</span>
+          <span className="text-xs text-ink-3">or</span>
           <div className="flex-1 h-px bg-border" />
         </div>
 
         {/* Credentials form */}
-        <form onSubmit={handleCredentialsSignIn} className="space-y-4">
-          <div className="space-y-2">
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+          <div className="space-y-1.5">
             <Label htmlFor="username">Username</Label>
             <Input
               id="username"
               type="text"
               autoComplete="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
+              {...form.register('username')}
             />
+            {form.formState.errors.username && (
+              <p className="text-sm text-oxide">{form.formState.errors.username.message}</p>
+            )}
           </div>
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <Label htmlFor="password">Password</Label>
             <Input
               id="password"
               type="password"
               autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
+              {...form.register('password')}
             />
+            {form.formState.errors.password && (
+              <p className="text-sm text-oxide">{form.formState.errors.password.message}</p>
+            )}
           </div>
-          {error && (
-            <p className="text-sm text-destructive">{error}</p>
+          {form.formState.errors.root && (
+            <p className="text-sm text-oxide">{form.formState.errors.root.message}</p>
           )}
-          <Button type="submit" className="w-full" size="lg" disabled={loading}>
-            {loading ? 'Signing in...' : 'Sign in'}
+          <Button type="submit" className="w-full" size="lg" disabled={form.formState.isSubmitting}>
+            {form.formState.isSubmitting ? 'Signing in…' : 'Sign in'}
           </Button>
         </form>
 
         {/* Signup link */}
-        <p className="text-center text-sm text-muted-foreground">
+        <p className="text-center text-sm text-ink-3">
           New here?{' '}
           <Link
             href="/auth/signup"
-            className="hover:text-foreground underline underline-offset-4 transition-colors"
+            className="hover:text-ink underline underline-offset-4 transition-colors"
           >
             Sign up
           </Link>
         </p>
 
         {/* Footer */}
-        <p className="text-center text-xs text-muted-foreground">
+        <p className="text-center text-xs text-ink-3">
           <Link
             href={ROUTES.home}
-            className="hover:text-foreground underline underline-offset-4 transition-colors"
+            className="hover:text-ink underline underline-offset-4 transition-colors"
           >
             Use it without an account
           </Link>

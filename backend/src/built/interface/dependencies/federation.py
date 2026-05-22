@@ -9,11 +9,14 @@ from built.application.federation.send import FederationSendService
 from built.infrastructure.federation.delivery import DeliveryQueue
 from built.infrastructure.federation.inbox import InboxProcessor
 from built.interface.dependencies.actors import HttpClientDep
+from built.interface.dependencies.config import settings
 from built.interface.dependencies.db import (
     ActorRepoDep,
+    CommentRepoDep,
     InboxRepoDep,
     ModelRepoDep,
     ModerationRepoDep,
+    NotificationRepoDep,
 )
 
 
@@ -50,6 +53,9 @@ def get_inbox_processor(
     inbox_repo: InboxRepoDep,
     http_client: HttpClientDep,
     moderation_repo: ModerationRepoDep,
+    notification_repo: NotificationRepoDep,
+    comment_repo: CommentRepoDep,
+    delivery_queue: DeliveryQueueDep,
 ) -> InboxProcessor:
     return InboxProcessor(
         actor_repo=actor_repo,
@@ -58,6 +64,10 @@ def get_inbox_processor(
         http_client=http_client,
         key_cache=_key_cache,
         moderation_repo=moderation_repo,
+        notification_repo=notification_repo,
+        comment_repo=comment_repo,
+        delivery_queue=delivery_queue,
+        base_url=settings.base_url,
     )
 
 

@@ -23,6 +23,10 @@ class Settings(BaseSettings):
         ..., description="App secret key for session signing and HMAC operations"
     )
 
+    # Admin token — required for admin endpoints such as POST /admin/relay/subscribe.
+    # Must be set via ADMIN_TOKEN environment variable. Raise at startup if absent.
+    admin_token: str = Field(..., description="Static admin token for admin-only endpoints")
+
     # Optional with safe defaults
     debug: bool = Field(default=False)
     log_level: str = Field(default="INFO")

@@ -47,6 +47,7 @@ class ModelInteractionService:
         material: str | None,
         machine: str | None,
         notes: str | None,
+        photo_cids: list[str] | None = None,
     ) -> _BuildLike:
         """
         Record a Built activity.
@@ -63,6 +64,7 @@ class ModelInteractionService:
             builder_id=builder_id,
             model_version_id=model_version_id,
             photo_cid=photo_cid,
+            photo_cids=photo_cids,
             material=material,
             machine=machine,
             notes=notes,

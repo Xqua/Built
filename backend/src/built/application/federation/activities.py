@@ -38,12 +38,35 @@ def build_built_activity(
     model_url: str,
     activity_id: str,
     instance_domain: str,
+    base_url: str,
     photo_cid: str | None = None,
     material: str | None = None,
     machine: str | None = None,
     notes: str | None = None,
 ) -> str:
-    """Build a Built activity. Returns JSON string."""
+    """Build a Built activity. Returns JSON string.
+
+    The inner Note object includes Mastodon-compat fallback fields (FED-3):
+    - content: HTML string so Mastodon renders the post body.
+    - attachment: HTTPS gateway URL for the photo (never ipfs://).
+    - tag: #built hashtag for discoverability.
+    - inReplyTo: model URI so Mastodon renders this as a reply.
+    """
+    base_content = (
+        f"<p>{notes}</p>" if notes is not None else f"<p>I built this: {model_url}</p>"
+    )
+
+    # FED-3 sub-check 2: HTTPS attachment when a photo is present — ipfs:// is forbidden.
+    attachment: list[dict[str, str]] = []
+    if photo_cid is not None:
+        attachment = [
+            {
+                "type": "Image",
+                "mediaType": "image/jpeg",
+                "url": f"{base_url}/ipfs/{photo_cid}",
+            }
+        ]
+
     activity: dict[str, object] = {
         "@context": [
             "https://www.w3.org/ns/activitystreams",
@@ -54,26 +77,50 @@ def build_built_activity(
         "id": activity_id,
         "actor": builder_id,
         "object": model_url,
-        # FED-3: inReplyTo for Mastodon compatibility (treat Built as reply to model).
+        # FED-3: inReplyTo so Mastodon renders Built as a reply to the model post.
         "inReplyTo": model_url,
         # FED-3 sub-check 1: content fallback for Mastodon.
-        "content": f"<p>Built: {model_url}</p>",
-        # FED-3 sub-check 2: attachment (empty; photo goes in photo field).
-        "attachment": [],
-        # FED-3 sub-check 3: tag.
-        "tag": [],
+        "content": base_content,
+        # FED-3 sub-check 2: HTTPS attachment (empty list when no photo).
+        "attachment": attachment,
+        # FED-3 sub-check 3: #built hashtag for discoverability.
+        "tag": [
+            {
+                "type": "Hashtag",
+                "name": "#built",
+                "href": f"{base_url}/tags/built",
+            }
+        ],
         "to": ["https://www.w3.org/ns/activitystreams#Public"],
         "cc": [builder_followers_url],
     }
-    if photo_cid is not None:
-        activity["photo"] = f"ipfs://{photo_cid}"
     if material is not None:
         activity["material"] = material
     if machine is not None:
         activity["machine"] = machine
-    if notes is not None:
-        # Override the default content with the user-provided notes.
-        activity["content"] = notes
+    return json.dumps(activity)
+
+
+def build_like_activity(
+    actor_id: str,
+    actor_followers_url: str,
+    object_uri: str,
+    activity_id: str,
+) -> str:
+    """Build a Like activity (used for Pin federation).
+
+    Spec §8: Pin activities MUST be federated as AP Like activities so Mastodon
+    renders them as favourites on the target object.
+    """
+    activity: dict[str, object] = {
+        "@context": "https://www.w3.org/ns/activitystreams",
+        "type": "Like",
+        "id": activity_id,
+        "actor": actor_id,
+        "to": ["https://www.w3.org/ns/activitystreams#Public"],
+        "cc": [actor_followers_url],
+        "object": object_uri,
+    }
     return json.dumps(activity)
 
 
@@ -105,5 +152,63 @@ def build_accept_activity(
         "id": activity_id,
         "actor": actor_id,
         "object": follow_activity,
+    }
+    return json.dumps(activity)
+
+
+def build_update_person_activity(
+    actor_url: str,
+    actor_name: str | None,
+    actor_summary: str,
+    actor_inbox: str,
+    actor_outbox: str,
+    actor_followers: str,
+    actor_following: str,
+    actor_public_key_pem: str,
+    key_id: str,
+    instance_domain: str,
+) -> str:
+    """Build an Update(Person) AP activity JSON string for profile updates."""
+    import time  # noqa: PLC0415
+
+    activity: dict[str, object] = {
+        "@context": [
+            "https://www.w3.org/ns/activitystreams",
+            f"https://{instance_domain}/ns/v1",
+        ],
+        "type": "Update",
+        "id": f"{actor_url}#update-{int(time.time())}",
+        "actor": actor_url,
+        "to": ["https://www.w3.org/ns/activitystreams#Public"],
+        "object": {
+            "type": "Person",
+            "id": actor_url,
+            "url": actor_url,
+            "name": actor_name,
+            "summary": actor_summary,
+            "preferredUsername": actor_url.rstrip("/").split("/")[-1],
+            "inbox": actor_inbox,
+            "outbox": actor_outbox,
+            "followers": actor_followers,
+            "following": actor_following,
+            "publicKey": {
+                "id": key_id,
+                "owner": actor_url,
+                "publicKeyPem": actor_public_key_pem,
+            },
+        },
+    }
+    return json.dumps(activity)
+
+
+def build_delete_person_activity(actor_url: str) -> str:
+    """Build a Delete(Person) AP activity JSON string for account deletion."""
+    activity: dict[str, object] = {
+        "@context": "https://www.w3.org/ns/activitystreams",
+        "type": "Delete",
+        "id": f"{actor_url}#delete",
+        "actor": actor_url,
+        "to": ["https://www.w3.org/ns/activitystreams#Public"],
+        "object": {"type": "Tombstone", "id": actor_url},
     }
     return json.dumps(activity)
